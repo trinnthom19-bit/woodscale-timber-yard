@@ -83,19 +83,22 @@
   // ================= INITIALIZATION & LIVE STREAM =================
   async function loadInitialState() {
     var usedBackend = false;
-    try {
-      var probe = await fetch('api/state');
-      var ct = (probe.headers.get('content-type') || '').toLowerCase();
-      if (probe.ok && ct.indexOf('application/json') >= 0) {
-        var res = await probe.json();
-        if (res && res.ok) {
-          state.db = res.db;
-          state.ports = res.ports || [];
-          state.reading = res.reading;
-          usedBackend = true;
+    var skipBackendProbe = (location.hostname.indexOf('github.io') !== -1 || location.protocol === 'file:');
+    if (!skipBackendProbe) {
+      try {
+        var probe = await fetch('api/state');
+        var ct = (probe.headers.get('content-type') || '').toLowerCase();
+        if (probe.ok && ct.indexOf('application/json') >= 0) {
+          var res = await probe.json();
+          if (res && res.ok) {
+            state.db = res.db;
+            state.ports = res.ports || [];
+            state.reading = res.reading;
+            usedBackend = true;
+          }
         }
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
 
     if (!usedBackend && window.WoodScaleBrowserEngine) {
       state.standalone = true;
@@ -218,7 +221,9 @@
   // ================= RENDER ALL SECTIONS =================
   function renderAll() {
     if (!state.db) return;
-    $('hdrYardName').textContent = state.db.Yard.YardName || 'ลานไม้';
+    var yName = (state.db.Yard.YardName || '').trim();
+    $('hdrYardName').textContent = yName;
+    $('hdrYardName').style.display = yName ? 'inline' : 'none';
     $('lblDeductionTitle').textContent = state.db.Yard.DeductionLabel || 'หักความชื้น/สิ่งเจือปน';
 
     renderHeaderReading();
@@ -845,7 +850,7 @@
       return '<div class="slip-sheet ' + cls + '">' +
         '<div class="slip-head">' +
           (copyLabel ? '<div style="text-align:right;font-size:11px;font-weight:700;">' + esc(copyLabel) + '</div>' : '') +
-          '<h2>' + esc(y.YardName) + '</h2>' +
+          (y.YardName ? '<h2>' + esc(y.YardName) + '</h2>' : '') +
           (y.BranchName ? '<div>' + esc(y.BranchName) + '</div>' : '') +
           (y.Address ? '<div style="font-size:12px;">' + esc(y.Address) + (y.Phone ? ' โทร. ' + esc(y.Phone) : '') + '</div>' : '') +
           (y.TaxId ? '<div style="font-size:11.5px;">เลขประจำตัวผู้เสียภาษี: ' + esc(y.TaxId) + '</div>' : '') +

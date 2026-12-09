@@ -37,10 +37,10 @@
         MinValidWeightKg: 20.0
       },
       Yard: {
-        YardName: 'ลานไม้เจริญทรัพย์',
-        BranchName: 'สาขาหลัก (โหมดเว็บสาธารณะ)',
-        Address: '99 หมู่ 4 ถ.สายหลัก ต.ไม้ใหญ่ อ.เมือง',
-        Phone: '081-234-5678',
+        YardName: '',
+        BranchName: '',
+        Address: '',
+        Phone: '',
         TaxId: '',
         TicketPrefix: 'TW',
         NextTicketSeq: 1,
@@ -239,6 +239,13 @@
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.Scale && parsed.Yard) {
+          if (parsed.Yard.YardName === 'ลานไม้เจริญทรัพย์') {
+            parsed.Yard.YardName = '';
+            if (parsed.Yard.BranchName && parsed.Yard.BranchName.indexOf('สาขาหลัก') === 0) parsed.Yard.BranchName = '';
+            if (parsed.Yard.Address === '99 หมู่ 4 ถ.สายหลัก ต.ไม้ใหญ่ อ.เมือง') parsed.Yard.Address = '';
+            if (parsed.Yard.Phone === '081-234-5678') parsed.Yard.Phone = '';
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          }
           db = parsed;
           return;
         }
