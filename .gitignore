@@ -1,0 +1,4 @@
+# Local timber yard database & daily backups (never commit private yard records)
+data/
+*.tmp
+*.log

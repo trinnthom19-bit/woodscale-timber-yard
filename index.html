@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WoodScale - ระบบชั่งน้ำหนักลานไม้</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- TOP LIVE SCALE CONSOLE -->
+  <header class="scale-header">
+    <div class="scale-header-inner">
+      <div class="brand-block">
+        <div class="brand-title">
+          <span class="brand-badge">WOODSCALE</span>
+          <span id="hdrYardName">ลานไม้เจริญทรัพย์</span>
+        </div>
+        <div class="conn-row">
+          <span class="conn-dot simulator" id="connDot"></span>
+          <span id="connMsg">กำลังเชื่อมต่อเซิร์ฟเวอร์...</span>
+          <span id="rxCounter" style="opacity:0.75;">(RX: 0)</span>
+        </div>
+      </div>
+
+      <div class="readout-box" id="readoutBox">
+        <div class="readout-digits-wrap">
+          <div class="readout-digits" id="liveWeightKg">0</div>
+          <div class="readout-sub">
+            <span>กิโลกรัม (kg)</span>
+            <span id="liveWeightTon">0.000 ตัน</span>
+            <span id="liveTareBadge" style="display:none;color:#38bdf8;"></span>
+          </div>
+        </div>
+        <div class="readout-status-col">
+          <span class="stable-pill ok" id="stablePill">นิ่ง (STABLE)</span>
+          <span class="cal-pill" id="calBadge" style="display:none;">ปรับเทียบแล้ว</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn btn-dark" id="btnHoldWeight" title="ล็อกค่าน้ำหนักค้างหน้าจอ">ล็อกค่า (Hold)</button>
+        <button class="btn btn-dark" id="btnZeroScale" title="ตั้งศูนย์ซอฟต์แวร์ / ส่งคำสั่ง Zero">ตั้งศูนย์ (Zero)</button>
+        <button class="btn btn-dark" id="btnTareScale" title="หักน้ำหนักภาชนะ / หักลบชั่วคราว">หักภาชนะ (Tare)</button>
+        <button class="btn btn-primary" id="btnJumpScaleTab">ตั้งค่า/เสียบตราชั่ง</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- SIMULATOR / MANUAL QUICK STRIP -->
+  <div class="sim-strip" id="simStrip" style="display:none;">
+    <div class="sim-strip-inner">
+      <strong>โหมดจำลองตราชั่ง (ทดสอบหน้างาน):</strong>
+      <input type="range" id="simRange" min="0" max="45000" step="10" value="0">
+      <input type="number" id="simInputKg" min="0" max="100000" step="10" value="0">
+      <span>กก.</span>
+      <button class="btn btn-sm btn-primary" id="btnSimSet">ตั้งค่าน้ำหนัก</button>
+      <button class="btn btn-sm btn-dark" data-sim="24580" data-bounce="1">รถไม้เข้า (24,580 กก.)</button>
+      <button class="btn btn-sm btn-dark" data-sim="9450" data-bounce="1">รถเปล่าออก (9,450 กก.)</button>
+      <button class="btn btn-sm btn-dark" data-sim="0" data-bounce="0">รถลงจากแท่น (0 กก.)</button>
+      <span style="margin-left:auto;color:#93c5fd;">เสียบสายจริงได้ที่แท็บ "ตั้งค่าตราชั่ง &amp; ปรับเทียบ"</span>
+    </div>
+  </div>
+
+  <!-- MANUAL WEIGHT STRIP -->
+  <div class="sim-strip" id="manualStrip" style="display:none;background:#2e1a47;border-color:#581c87;">
+    <div class="sim-strip-inner">
+      <strong>โหมดกรอกน้ำหนักด้วยตนเอง (Manual):</strong>
+      <input type="number" id="manualInputKg" min="0" step="1" value="0" style="border-color:#c084fc;">
+      <span>กก.</span>
+      <button class="btn btn-sm btn-primary" id="btnManualApply">อัปเดตหน้าปัด</button>
+    </div>
+  </div>
+
+  <!-- NAVIGATION -->
+  <nav class="nav-bar">
+    <div class="nav-bar-inner">
+      <button class="nav-tab active" data-tab="weigh">ชั่งน้ำหนัก</button>
+      <button class="nav-tab" data-tab="history">ประวัติและรายงาน <span class="tab-badge" id="badgeTotalTickets">0</span></button>
+      <button class="nav-tab" data-tab="master">ข้อมูลลานไม้ (ชนิดไม้ / รถ / ลูกค้า)</button>
+      <button class="nav-tab" data-tab="scale">ตั้งค่าตราชั่ง &amp; ปรับเทียบ</button>
+      <button class="nav-tab" data-tab="settings">ตั้งค่าลานไม้ &amp; ใบชั่ง</button>
+    </div>
+  </nav>
+
+  <main class="main-container">
+    <!-- ==================== TAB 1: WEIGHING ==================== -->
+    <section class="tab-panel active" id="tab-weigh">
+      <div class="grid-2">
+        <!-- LEFT: WEIGHING FORM -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">สถานีชั่งน้ำหนักรถไม้</h2>
+            <span id="activeTicketBadge" class="pill pill-open" style="display:none;"></span>
+          </div>
+          <div class="card-body">
+            <div class="mode-switch">
+              <button type="button" class="mode-btn active" data-wmode="two_in">
+                1. ชั่งเข้า (รอบแรก)
+                <small>รถเข้าลาน พักคิวรอลงไม้</small>
+              </button>
+              <button type="button" class="mode-btn" data-wmode="two_out">
+                2. ชั่งออก (ปิดบิล)
+                <small>เรียกรถจากคิวเพื่อหักรถเปล่า</small>
+              </button>
+              <button type="button" class="mode-btn" data-wmode="quick">
+                3. ชั่งด่วน (ครั้งเดียว)
+                <small>ใช้ Tare รถประจำ หรือชั่งเป็นมัด</small>
+              </button>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label>ประเภทธุรกรรม</label>
+                <select id="wFlowType">
+                  <option value="buy">รับซื้อไม้เข้าลาน (จ่ายเงินผู้ส่ง)</option>
+                  <option value="sell">ขายไม้ออกลาน (รับเงินลูกค้า)</option>
+                  <option value="service">ชั่งบริการ / ชั่งตรวจสอบ</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>น้ำหนักที่กำลังอ่านจากตราชั่ง (กก.)</label>
+                <div class="input-with-btn">
+                  <input type="number" id="wCapturedKg" step="1" readonly style="font-weight:800;font-size:17px;background:#f8fafc;">
+                  <button type="button" class="btn btn-outline" id="btnSnapWeight">ดึงค่าตอนนี้</button>
+                </div>
+              </div>
+
+              <div class="field" id="wQuickTareWrap" style="display:none;">
+                <label>น้ำหนักรถเปล่า / ภาชนะ (Tare กก.)</label>
+                <input type="number" id="wQuickTareKg" step="1" min="0" value="0">
+              </div>
+
+              <div class="field" id="wQuickFirstInfo" style="display:none;">
+                <label>น้ำหนักรอบแรก (บันทึกไว้เมื่อเข้า)</label>
+                <input type="text" id="wOutFirstDisplay" readonly style="background:#f8fafc;font-weight:700;">
+              </div>
+
+              <div class="field">
+                <label>ทะเบียนรถ <span style="color:#d97706;">*</span></label>
+                <input type="text" id="wPlate" list="plateList" placeholder="เช่น 81-4520 (พิมพ์เพื่อค้นหารถประจำ)">
+                <datalist id="plateList"></datalist>
+              </div>
+
+              <div class="field">
+                <label>ประเภทรถ</label>
+                <select id="wVehicleType">
+                  <option value="รถกระบะ">รถกระบะ</option>
+                  <option value="รถ 6 ล้อ">รถ 6 ล้อ</option>
+                  <option value="รถ 10 ล้อ" selected>รถ 10 ล้อ</option>
+                  <option value="รถพ่วง / เทรลเลอร์">รถพ่วง / เทรลเลอร์</option>
+                  <option value="รถอีแต๋น / รถไถ">รถอีแต๋น / รถไถ</option>
+                  <option value="ชั่งเป็นกอง/มัด">ชั่งเป็นกอง/มัด</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>ลูกค้า / เกษตรกร / สายส่งไม้</label>
+                <select id="wCustomerId"></select>
+              </div>
+
+              <div class="field">
+                <label>ชื่อคนขับรถ</label>
+                <input type="text" id="wDriver" placeholder="ชื่อคนขับ (ไม่บังคับ)">
+              </div>
+
+              <div class="field">
+                <label>ชนิดไม้</label>
+                <select id="wWoodTypeId"></select>
+              </div>
+
+              <div class="field">
+                <label>ที่มา / แปลงไม้ / โซนจัดเก็บ</label>
+                <input type="text" id="wOrigin" placeholder="เช่น สวนลุงสม อ.บ้านนา">
+              </div>
+
+              <div class="field">
+                <label>ราคาต่อกิโลกรัม (บาท/กก.)</label>
+                <input type="number" id="wPricePerKg" step="0.01" min="0" value="1.50">
+              </div>
+
+              <div class="field">
+                <label>หรือระบุราคาต่อตัน (บาท/ตัน)</label>
+                <input type="number" id="wPricePerTon" step="1" min="0" value="1500">
+              </div>
+
+              <div class="field">
+                <label id="lblDeductionTitle">หักความชื้น/สิ่งเจือปน</label>
+                <div class="input-with-btn">
+                  <select id="wDedMode" style="width:110px;">
+                    <option value="percent">% เปอร์เซ็นต์</option>
+                    <option value="kg">กก. คงที่</option>
+                  </select>
+                  <input type="number" id="wDedValue" step="0.1" min="0" value="0">
+                </div>
+              </div>
+
+              <div class="field">
+                <label>หมายเหตุบนใบชั่ง</label>
+                <input type="text" id="wNotes" placeholder="เช่น ไม้เปียกฝน, มีเปลือกติด">
+              </div>
+            </div>
+
+            <!-- Live Calculation Strip -->
+            <div class="calc-summary">
+              <div class="calc-cell">
+                <span>รถหนัก / รถเปล่า (กก.)</span>
+                <strong id="sumGrossTare">0 / 0</strong>
+              </div>
+              <div class="calc-cell">
+                <span>น้ำหนักสุทธิ Net (กก.)</span>
+                <strong id="sumNetKg">0</strong>
+              </div>
+              <div class="calc-cell">
+                <span>สุทธิหลังหัก (กก.)</span>
+                <strong id="sumPayableKg">0</strong>
+              </div>
+              <div class="calc-cell highlight">
+                <span>ยอดเงินสุทธิ (บาท)</span>
+                <strong id="sumTotalBaht">0</strong>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+              <button type="button" class="btn btn-lg btn-primary" id="btnSubmitWeigh" style="flex:1;">
+                บันทึกชั่งเข้า (เข้าคิวรอชั่งออก)
+              </button>
+              <button type="button" class="btn btn-lg btn-success" id="btnSubmitPrint" style="display:none;flex:1;">
+                บันทึกปิดบิล &amp; พิมพ์ใบชั่ง
+              </button>
+              <button type="button" class="btn btn-outline" id="btnResetWeighForm">ล้างฟอร์ม</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: WAITING QUEUE & TODAY SNAPSHOT -->
+        <div>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">คิวรถรอชั่งออก <span class="tab-badge" id="badgeOpenCount">0</span></h2>
+              <span style="font-size:12px;color:var(--ink-muted);">คลิกที่รายการเพื่อเรียกชั่งออกทันที</span>
+            </div>
+            <div class="card-body">
+              <div class="queue-list" id="openQueueList">
+                <div style="text-align:center;color:var(--ink-muted);padding:24px;">ยังไม่มีรถรอชั่งออก</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">สรุปงานวันนี้ &amp; บิลล่าสุด</h2>
+            </div>
+            <div class="card-body">
+              <div class="form-grid" style="margin-bottom:12px;">
+                <div style="background:var(--surface-alt);padding:10px;border-radius:8px;border:1px solid var(--border);">
+                  <div style="font-size:12px;color:var(--ink-muted);">ชั่งเสร็จวันนี้</div>
+                  <strong style="font-size:20px;" id="todayCount">0 เที่ยว</strong>
+                </div>
+                <div style="background:var(--surface-alt);padding:10px;border-radius:8px;border:1px solid var(--border);">
+                  <div style="font-size:12px;color:var(--ink-muted);">น้ำหนักไม้สุทธิรวมวันนี้</div>
+                  <strong style="font-size:20px;color:var(--amber-dark);" id="todayWeight">0 กก.</strong>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>เลขที่บิล</th>
+                      <th>ทะเบียน</th>
+                      <th>ชนิดไม้</th>
+                      <th class="num">สุทธิ (กก.)</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="recentTicketsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: HISTORY & REPORTS ==================== -->
+    <section class="tab-panel" id="tab-history">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">ค้นหาประวัติการชั่งและส่งออกรายงาน</h2>
+          <button type="button" class="btn btn-success" id="btnExportCsv">ส่งออกไฟล์ Excel (.csv)</button>
+        </div>
+        <div class="card-body">
+          <div class="form-grid-3">
+            <div class="field">
+              <label>ตั้งแต่วันที่</label>
+              <input type="date" id="fltFrom">
+            </div>
+            <div class="field">
+              <label>ถึงวันที่</label>
+              <input type="date" id="fltTo">
+            </div>
+            <div class="field">
+              <label>ค้นหา (ทะเบียน / เลขบิล / ลูกค้า / ไม้)</label>
+              <input type="text" id="fltSearch" placeholder="พิมพ์คำค้นหา...">
+            </div>
+            <div class="field">
+              <label>ประเภทธุรกรรม</label>
+              <select id="fltFlow">
+                <option value="all">ทั้งหมด</option>
+                <option value="buy">รับซื้อไม้เข้าลาน</option>
+                <option value="sell">ขายไม้ออกลาน</option>
+                <option value="service">ชั่งบริการ</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>สถานะบิล</label>
+              <select id="fltStatus">
+                <option value="all">ทั้งหมด</option>
+                <option value="completed">ชั่งเสร็จแล้ว</option>
+                <option value="open">รอชั่งออก</option>
+                <option value="void">ยกเลิกแล้ว</option>
+              </select>
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button type="button" class="btn btn-outline" id="btnResetFilters">ล้างตัวกรอง (ดูทั้งหมด)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-label">จำนวนบิลที่ตรงเงื่อนไข (ไม่รวมยกเลิก)</div>
+          <div class="kpi-val" id="kpiCount">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">น้ำหนักไม้สุทธิคิดเงินรวม</div>
+          <div class="kpi-val" id="kpiWeight" style="color:var(--amber-dark);">0 กก.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ยอดรับซื้อไม้รวม (จ่ายออก)</div>
+          <div class="kpi-val" id="kpiBuyBaht" style="color:var(--blue);">0 ฿</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ยอดขายไม้รวม (รับเข้า)</div>
+          <div class="kpi-val" id="kpiSellBaht" style="color:var(--green);">0 ฿</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">ตารางประวัติการชั่งน้ำหนัก</h2>
+        </div>
+        <div class="card-body table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>เลขที่บิล</th>
+                <th>วันเวลา</th>
+                <th>ประเภท</th>
+                <th>ทะเบียนรถ</th>
+                <th>ลูกค้า / สายส่ง</th>
+                <th>ชนิดไม้</th>
+                <th class="num">Gross</th>
+                <th class="num">Tare</th>
+                <th class="num">หัก</th>
+                <th class="num">สุทธิคิดเงิน</th>
+                <th class="num">ยอดเงิน (฿)</th>
+                <th>สถานะ</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: MASTER DATA ==================== -->
+    <section class="tab-panel" id="tab-master">
+      <div class="grid-equal">
+        <!-- Wood Types -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">ชนิดไม้และราคารับซื้อ/ขาย (ปรับได้)</h2>
+          </div>
+          <div class="card-body">
+            <input type="hidden" id="mWoodId">
+            <div class="form-grid">
+              <div class="field">
+                <label>ชื่อชนิดไม้</label>
+                <input type="text" id="mWoodName" placeholder="เช่น ไม้ยางพารา">
+              </div>
+              <div class="field">
+                <label>หมวดหมู่</label>
+                <input type="text" id="mWoodCat" value="ไม้ท่อน">
+              </div>
+              <div class="field">
+                <label>ราคารับซื้อ (บาท/กก.)</label>
+                <input type="number" id="mWoodBuyKg" step="0.01" value="1.50">
+              </div>
+              <div class="field">
+                <label>ราคารับซื้อ (บาท/ตัน)</label>
+                <input type="number" id="mWoodBuyTon" step="1" value="1500">
+              </div>
+              <div class="field">
+                <label>ราคาขายออก (บาท/กก.)</label>
+                <input type="number" id="mWoodSellKg" step="0.01" value="1.80">
+              </div>
+              <div class="field">
+                <label>ค่าหักความชื้นเริ่มต้น (%)</label>
+                <input type="number" id="mWoodDedPct" step="0.1" value="0">
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin:12px 0;">
+              <button type="button" class="btn btn-primary" id="btnSaveWood">บันทึกชนิดไม้</button>
+              <button type="button" class="btn btn-outline" id="btnClearWood">เพิ่มรายการใหม่</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ชนิดไม้</th>
+                    <th class="num">ซื้อ/กก.</th>
+                    <th class="num">ซื้อ/ตัน</th>
+                    <th class="num">ขาย/กก.</th>
+                    <th class="num">หัก%</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="masterWoodBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vehicles -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">ทะเบียนรถประจำ &amp; น้ำหนักรถเปล่า</h2>
+          </div>
+          <div class="card-body">
+            <input type="hidden" id="mVehId">
+            <div class="form-grid">
+              <div class="field">
+                <label>ทะเบียนรถ</label>
+                <input type="text" id="mVehPlate" placeholder="เช่น 82-1190">
+              </div>
+              <div class="field">
+                <label>ประเภทรถ</label>
+                <input type="text" id="mVehType" value="รถ 10 ล้อ">
+              </div>
+              <div class="field">
+                <label>น้ำหนักรถเปล่ามาตรฐาน (Tare กก.)</label>
+                <div class="input-with-btn">
+                  <input type="number" id="mVehTare" step="1" value="0">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnGrabTare">ดึงจากตาชั่ง</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>ชื่อคนขับประจำ</label>
+                <input type="text" id="mVehDriver">
+              </div>
+              <div class="field">
+                <label>สายส่ง/ลูกค้าประจำ</label>
+                <select id="mVehCustId"></select>
+              </div>
+              <div class="field">
+                <label>ชนิดไม้ประจำ</label>
+                <select id="mVehWoodId"></select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin:12px 0;">
+              <button type="button" class="btn btn-primary" id="btnSaveVehicle">บันทึกข้อมูลรถ</button>
+              <button type="button" class="btn btn-outline" id="btnClearVehicle">เพิ่มรถใหม่</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ทะเบียน</th>
+                    <th>ประเภท</th>
+                    <th class="num">Tare (กก.)</th>
+                    <th>คนขับ</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="masterVehicleBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Customers -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">รายชื่อลูกค้า / เกษตรกร / สายส่งไม้</h2>
+        </div>
+        <div class="card-body">
+          <input type="hidden" id="mCustId">
+          <div class="form-grid-3">
+            <div class="field">
+              <label>ชื่อลูกค้า / สายส่ง</label>
+              <input type="text" id="mCustName" placeholder="ชื่อร้าน / ชื่อบุคคล">
+            </div>
+            <div class="field">
+              <label>บทบาท</label>
+              <select id="mCustRole">
+                <option value="supplier">ผู้ขายไม้เข้าลาน</option>
+                <option value="buyer">ผู้ซื้อไม้ออกลาน</option>
+                <option value="both">ทั้งซื้อและขาย</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>เบอร์โทรศัพท์</label>
+              <input type="text" id="mCustPhone">
+            </div>
+            <div class="field">
+              <label>ที่อยู่ / พื้นที่</label>
+              <input type="text" id="mCustAddr">
+            </div>
+            <div class="field">
+              <label>หมายเหตุ</label>
+              <input type="text" id="mCustNotes">
+            </div>
+            <div class="field" style="flex-direction:row;align-items:flex-end;gap:8px;">
+              <button type="button" class="btn btn-primary" id="btnSaveCustomer">บันทึกรายชื่อ</button>
+              <button type="button" class="btn btn-outline" id="btnClearCustomer">ใหม่</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>ชื่อลูกค้า/สายส่ง</th>
+                  <th>บทบาท</th>
+                  <th>เบอร์โทร</th>
+                  <th>ที่อยู่</th>
+                  <th>หมายเหตุ</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="masterCustomerBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: SCALE & CALIBRATION ==================== -->
+    <section class="tab-panel" id="tab-scale">
+      <div class="grid-equal">
+        <!-- Connection & Protocol -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">การเชื่อมต่อหัวอ่านตราชั่ง (Plug &amp; Play)</h2>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field full">
+                <label>รูปแบบการเชื่อมต่อ</label>
+                <select id="sMode">
+                  <option value="serial">เสียบสายพอร์ต RS-232 / USB-to-Serial (COM Port)</option>
+                  <option value="tcp">เครือข่าย LAN / Wi-Fi (TCP/IP Converter)</option>
+                  <option value="simulator">โหมดจำลองตราชั่ง (ทดสอบโดยไม่ต้องเสียบสาย)</option>
+                  <option value="manual">กรอกน้ำหนักด้วยตนเอง (Manual)</option>
+                </select>
+              </div>
+
+              <!-- Serial options -->
+              <div class="field full serial-only">
+                <label>พอร์ต COM ที่เสียบตราชั่ง</label>
+                <div class="input-with-btn" id="nativeSerialRow">
+                  <select id="sPortName"></select>
+                  <button type="button" class="btn btn-outline" id="btnRefreshPorts">รีเฟรช</button>
+                  <button type="button" class="btn btn-primary" id="btnAutoScan">สแกนอัตโนมัติ</button>
+                </div>
+                <div id="webSerialRow" style="display:none;margin-top:6px;">
+                  <button type="button" class="btn btn-primary" id="btnPickWebSerial" style="width:100%;">เลือกพอร์ตตราชั่งผ่านเบราว์เซอร์ (USB / RS-232 Web Serial)</button>
+                  <small style="color:var(--ink-muted);display:block;margin-top:4px;">รองรับบน Chrome / Microsoft Edge ผ่านลิงก์ HTTPS (GitHub Pages) หรือ localhost</small>
+                </div>
+              </div>
+
+              <div class="field serial-only">
+                <label>Baud Rate (ความเร็ว)</label>
+                <select id="sBaudRate">
+                  <option value="1200">1200</option>
+                  <option value="2400">2400</option>
+                  <option value="4800">4800</option>
+                  <option value="9600">9600 (มาตรฐาน)</option>
+                  <option value="19200">19200</option>
+                  <option value="38400">38400</option>
+                  <option value="57600">57600</option>
+                  <option value="115200">115200</option>
+                </select>
+              </div>
+
+              <div class="field serial-only">
+                <label>Data Bits / Parity / Stop Bits</label>
+                <div style="display:flex;gap:6px;">
+                  <select id="sDataBits">
+                    <option value="8">8</option>
+                    <option value="7">7</option>
+                  </select>
+                  <select id="sParity">
+                    <option value="None">None</option>
+                    <option value="Even">Even</option>
+                    <option value="Odd">Odd</option>
+                  </select>
+                  <select id="sStopBits">
+                    <option value="One">1</option>
+                    <option value="Two">2</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field tcp-only" style="display:none;">
+                <label>IP Address ของหัวอ่าน / กล่อง LAN</label>
+                <input type="text" id="sTcpHost" value="192.168.1.100">
+              </div>
+
+              <div class="field tcp-only" style="display:none;">
+                <label>TCP Port</label>
+                <input type="number" id="sTcpPort" value="4001">
+              </div>
+
+              <div class="field full">
+                <label>โปรโตคอล / ยี่ห้อหัวอ่านตราชั่ง</label>
+                <select id="sPreset">
+                  <option value="auto">อัตโนมัติ (รองรับหัวอ่านส่วนใหญ่ในไทย)</option>
+                  <option value="yaohua">Yaohua XK3190 (ปกติ =018450)</option>
+                  <option value="yaohua_rev">Yaohua XK3190 (กลับหลักตัวเลข =054810 -&gt; 018450)</option>
+                  <option value="mettler">Mettler Toledo / IND (ST,GS,+... / S S)</option>
+                  <option value="ohaus">Ohaus / CAS / Jadever / Dini Argeo</option>
+                  <option value="custom">กำหนดเองด้วย Regex (Custom)</option>
+                </select>
+              </div>
+
+              <div class="field full" id="customRegexWrap" style="display:none;">
+                <label>Custom Regex (ใช้วงเล็บจับกลุ่มตัวเลข เช่น <code>([+-]?\s*\d+(?:\.\d+)?)</code>)</label>
+                <input type="text" id="sCustomRegex">
+              </div>
+
+              <div class="field">
+                <label>คำสั่งขอค่าน้ำหนัก (Poll Command ถ้าจำเป็น)</label>
+                <input type="text" id="sPollCmd" placeholder="ว่างไว้ถ้าส่งต่อเนื่อง เช่น R\r\n">
+              </div>
+
+              <div class="field">
+                <label>ความถี่ส่ง Poll (มิลลิวินาที)</label>
+                <input type="number" id="sPollMs" min="100" step="50" value="500">
+              </div>
+
+              <div class="field">
+                <label>คำสั่ง Zero ไปยังหัวอ่าน (ถ้ามี)</label>
+                <input type="text" id="sZeroCmd" value="Z\r\n">
+              </div>
+
+              <div class="field">
+                <label>คำสั่ง Tare ไปยังหัวอ่าน (ถ้ามี)</label>
+                <input type="text" id="sTareCmd" value="T\r\n">
+              </div>
+
+              <div class="field full">
+                <div style="display:flex;flex-wrap:wrap;gap:16px;">
+                  <label class="check-row"><input type="checkbox" id="sReverseDigits"> กลับหลักตัวเลข (Reverse Digits)</label>
+                  <label class="check-row"><input type="checkbox" id="sDtr"> เปิด DTR</label>
+                  <label class="check-row"><input type="checkbox" id="sRts"> เปิด RTS</label>
+                  <label class="check-row"><input type="checkbox" id="sAutoReconnect"> เชื่อมต่อใหม่อัตโนมัติ</label>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:14px;">
+              <button type="button" class="btn btn-primary" id="btnSaveConnectScale" style="flex:1;">บันทึกและเชื่อมต่อตราชั่ง</button>
+              <button type="button" class="btn btn-outline" id="btnDisconnectScale">ตัดการเชื่อมต่อ</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Calibration & Adjustments -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">ปรับเทียบความแม่นยำ &amp; ความละเอียด (ปรับได้)</h2>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <label>หน่วยที่หัวอ่านส่งออกมา</label>
+                <select id="sInputUnit">
+                  <option value="kg">กิโลกรัม (kg)</option>
+                  <option value="g">กรัม (g -> หาร 1000)</option>
+                  <option value="10kg">สิบกิโล (10 kg -> คูณ 10)</option>
+                  <option value="t">ตัน (ton -> คูณ 1000)</option>
+                  <option value="lb">ปอนด์ (lb -> แปลงเป็น kg)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>ตัวคูณปรับเทียบ (Multiplier)</label>
+                <input type="number" id="sMult" step="0.0001" value="1.0000">
+              </div>
+
+              <div class="field">
+                <label>ค่าชดเชยคงที่ (Offset +/- กก.)</label>
+                <input type="number" id="sOffsetKg" step="0.5" value="0">
+              </div>
+
+              <div class="field">
+                <label>ปัดเศษแสดงผลทีละ (ขั้น กก.)</label>
+                <select id="sRoundStep">
+                  <option value="1">ไม่ปัด / 1 กก.</option>
+                  <option value="2">ทีละ 2 กก.</option>
+                  <option value="5">ทีละ 5 กก.</option>
+                  <option value="10">ทีละ 10 กก.</option>
+                  <option value="20">ทีละ 20 กก.</option>
+                  <option value="50">ทีละ 50 กก.</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>รูปแบบการปัดเศษ</label>
+                <select id="sRoundMode">
+                  <option value="nearest">ปัดใกล้สุด</option>
+                  <option value="floor">ปัดลงเสมอ</option>
+                  <option value="ceil">ปัดขึ้นเสมอ</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>น้ำหนักขั้นต่ำที่ถือว่ามีรถ (กก.)</label>
+                <input type="number" id="sMinValidKg" step="1" value="20">
+              </div>
+
+              <div class="field">
+                <label>เกณฑ์น้ำหนักนิ่ง: แกว่งไม่เกิน (± กก.)</label>
+                <input type="number" id="sStabTol" step="1" value="5">
+              </div>
+
+              <div class="field">
+                <label>ระยะเวลานิ่งต่อเนื่อง (มิลลิวินาที)</label>
+                <input type="number" id="sStabDur" step="100" min="300" value="1200">
+              </div>
+
+              <div class="field full">
+                <label class="check-row"><input type="checkbox" id="sInvertSign"> กลับเครื่องหมายบวก/ลบ (Invert Sign)</label>
+                <label class="check-row"><input type="checkbox" id="sRequireStable"> บังคับให้ไฟ "นิ่ง (STABLE)" ติดก่อนจึงจะบันทึกชั่งได้</label>
+              </div>
+            </div>
+
+            <!-- Calibration Helper -->
+            <div style="margin-top:12px;padding:12px;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;">
+              <strong style="font-size:13.5px;">ตัวช่วยคำนวณปรับเทียบ (Calibration Helper)</strong>
+              <div class="form-grid" style="margin-top:8px;">
+                <div class="field">
+                  <label>น้ำหนักมาตรฐานจริง (กก.)</label>
+                  <input type="number" id="calTrueKg" placeholder="เช่น 10000">
+                </div>
+                <div class="field">
+                  <label>ค่าที่ตราชั่งอ่านได้ตอนนี้ (กก.)</label>
+                  <div class="input-with-btn">
+                    <input type="number" id="calReadKg" placeholder="เช่น 9920">
+                    <button type="button" class="btn btn-outline btn-sm" id="btnUseCurrentRaw">ดึงค่าดิบ</button>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" id="btnCalcMult" style="margin-top:8px;">คำนวณตัวคูณอัตโนมัติ</button>
+            </div>
+
+            <button type="button" class="btn btn-success" id="btnSaveCalibration" style="width:100%;margin-top:14px;">บันทึกค่าปรับเทียบและความละเอียด</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Raw Serial Monitor & Interactive Test Parser -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">จอมอนิเตอร์สัญญาณดิบ (Live Raw Monitor) &amp; ทดสอบตัวแปลงข้อมูล</h2>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-sm btn-outline" id="btnToggleRawPause">หยุดภาพชั่วคราว</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btnClearRaw">ล้างจอ</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="raw-console" id="rawConsole"></div>
+          <div class="form-grid" style="margin-top:12px;align-items:end;">
+            <div class="field">
+              <label>ทดสอบข้อความดิบจากตราชั่ง (คลิกบรรทัดด้านบนเพื่อวางอัตโนมัติ หรือพิมพ์ทดสอบ)</label>
+              <input type="text" id="testRawInput" placeholder="เช่น ST,GS,+  18450 kg หรือ =054810">
+            </div>
+            <div class="field">
+              <button type="button" class="btn btn-primary" id="btnTestParse">ทดสอบการอ่านค่ากับตั้งค่าปัจจุบัน</button>
+            </div>
+          </div>
+          <div id="testParseResult" style="margin-top:8px;font-size:13.5px;color:var(--ink-muted);"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: YARD & PRINT SETTINGS ==================== -->
+    <section class="tab-panel" id="tab-settings">
+      <div class="grid-equal">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">ข้อมูลลานไม้และกฎการคำนวณ (ปรับได้)</h2>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field full">
+                <label>ชื่อลานไม้ / กิจการ</label>
+                <input type="text" id="yName">
+              </div>
+              <div class="field full">
+                <label>ชื่อสาขา / จุดชั่ง</label>
+                <input type="text" id="yBranch">
+              </div>
+              <div class="field full">
+                <label>ที่อยู่</label>
+                <input type="text" id="yAddress">
+              </div>
+              <div class="field">
+                <label>เบอร์โทรศัพท์</label>
+                <input type="text" id="yPhone">
+              </div>
+              <div class="field">
+                <label>เลขประจำตัวผู้เสียภาษี</label>
+                <input type="text" id="yTaxId">
+              </div>
+              <div class="field">
+                <label>คำนำหน้าเลขที่บิล (Prefix)</label>
+                <input type="text" id="yPrefix">
+              </div>
+              <div class="field">
+                <label>เลขรันบิลถัดไปของวันนี้</label>
+                <input type="number" id="yNextSeq" min="1">
+              </div>
+              <div class="field">
+                <label>ชื่อเรียกช่องหักน้ำหนัก (เช่น หักความชื้น/ดิน)</label>
+                <input type="text" id="yDedLabel">
+              </div>
+              <div class="field">
+                <label>การปัดเศษยอดเงิน (บาท)</label>
+                <select id="yAmtRound">
+                  <option value="baht">ปัดเป็นบาทเต็ม</option>
+                  <option value="satang">เก็บทศนิยม 2 ตำแหน่ง (สตางค์)</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label>ชื่อพนักงานชั่งน้ำหนักเริ่มต้น</label>
+                <input type="text" id="yOperator">
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnSaveYard1" style="margin-top:14px;width:100%;">บันทึกข้อมูลลานไม้</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">ตั้งค่าใบชั่งน้ำหนักและการพิมพ์ (ปรับได้)</h2>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <label>ขนาดกระดาษ / รูปแบบสลิป</label>
+                <select id="yPrintFormat">
+                  <option value="a5">ใบชั่งมาตรฐาน (A5 / A4)</option>
+                  <option value="thermal80">สลิปความร้อน 80mm (POS)</option>
+                </select>
+              </div>
+              <div class="field" style="justify-content:flex-end;">
+                <label class="check-row"><input type="checkbox" id="yPrintShowPrice"> แสดงราคาและยอดเงินบนใบชั่ง</label>
+                <label class="check-row"><input type="checkbox" id="yPrintTwoCopies"> พิมพ์ 2 ฉบับ (ต้นฉบับ + สำเนา)</label>
+              </div>
+              <div class="field full">
+                <label>หัวเรื่องบนใบชั่ง</label>
+                <input type="text" id="yPrintHeader">
+              </div>
+              <div class="field full">
+                <label>ข้อความหมายเหตุท้ายบิล</label>
+                <input type="text" id="yPrintFooter">
+              </div>
+              <div class="field">
+                <label>ช่องลายเซ็นซ้าย</label>
+                <input type="text" id="ySignLeft">
+              </div>
+              <div class="field">
+                <label>ช่องลายเซ็นกลาง</label>
+                <input type="text" id="ySignCenter">
+              </div>
+              <div class="field">
+                <label>ช่องลายเซ็นขวา</label>
+                <input type="text" id="ySignRight">
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnSaveYard2" style="margin-top:14px;width:100%;">บันทึกตั้งค่าใบชั่ง</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">สำรองข้อมูลและกู้คืน (Backup &amp; Restore)</h2>
+        </div>
+        <div class="card-body" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+          <button type="button" class="btn btn-outline" id="btnDownloadBackup">ดาวน์โหลดไฟล์สำรองข้อมูลทั้งหมด (.json)</button>
+          <label class="btn btn-outline" style="cursor:pointer;">
+            กู้คืนข้อมูลจากไฟล์สำรอง (.json)
+            <input type="file" id="fileRestoreBackup" accept=".json" style="display:none;">
+          </label>
+          <span style="color:var(--ink-muted);font-size:13px;">ระบบบันทึกข้อมูลอัตโนมัติไว้ในโฟลเดอร์ <code>data\store.json</code> และสำรองรายวันใน <code>data\backups\</code></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PRINT PREVIEW MODAL -->
+  <div class="modal-backdrop" id="printModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <strong>ตัวอย่างใบชั่งน้ำหนัก</strong>
+        <button type="button" class="btn btn-sm btn-dark" id="btnClosePrint">ปิด</button>
+      </div>
+      <div class="modal-body" id="printArea"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="btnClosePrint2">ปิดหน้าต่าง</button>
+        <button type="button" class="btn btn-primary" id="btnDoPrint">พิมพ์ใบชั่งทันที</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastBox"></div>
+
+  <script src="standalone.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
