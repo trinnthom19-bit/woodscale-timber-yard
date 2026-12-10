@@ -93,6 +93,46 @@
             <span id="activeTicketBadge" class="pill pill-open" style="display:none;"></span>
           </div>
           <div class="card-body">
+            <!-- Quick Yard / Header Bar -->
+            <div class="yard-quick-bar">
+              <div class="yard-quick-top">
+                <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:220px;">
+                  <strong style="white-space:nowrap;font-size:13.5px;">หัวบิล / ลานไม้:</strong>
+                  <select id="wYardSelect" style="flex:1;padding:6px 10px;border-radius:8px;border:1px solid var(--border-strong);background:#fff;"></select>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" id="btnToggleQuickHeader">แก้ไขหัวบิลตรงนี้</button>
+              </div>
+              <div class="yard-quick-preview" id="wYardPreview">ยังไม่ได้ระบุหัวบิล (กด "แก้ไขหัวบิลตรงนี้" เพื่อใส่ชื่อ ที่อยู่ และเบอร์โทร)</div>
+              <div id="quickHeaderEditor" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-strong);">
+                <div class="form-grid">
+                  <div class="field">
+                    <label>ชื่อลาน / ชื่อหัวบิล</label>
+                    <input type="text" id="qhName" placeholder="เช่น ลานไม้... / หจก....">
+                  </div>
+                  <div class="field">
+                    <label>เบอร์โทรศัพท์</label>
+                    <input type="text" id="qhPhone" placeholder="เช่น 081-xxx-xxxx">
+                  </div>
+                  <div class="field">
+                    <label>สาขา / จุดชั่ง (ถ้ามี)</label>
+                    <input type="text" id="qhBranch" placeholder="เช่น สาขา 1 / หน้าด่าน">
+                  </div>
+                  <div class="field">
+                    <label>เลขผู้เสียภาษี (ถ้ามี)</label>
+                    <input type="text" id="qhTaxId" placeholder="ไม่บังคับ">
+                  </div>
+                  <div class="field full">
+                    <label>ที่อยู่ลานไม้</label>
+                    <input type="text" id="qhAddress" placeholder="บ้านเลขที่ หมู่ ตำบล อำเภอ จังหวัด">
+                  </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+                  <button type="button" class="btn btn-sm btn-primary" id="btnSaveQuickHeader">บันทึกใช้หัวบิลนี้</button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btnSaveAsNewYard">บันทึกเก็บเป็นลานใหม่</button>
+                </div>
+              </div>
+            </div>
+
             <div class="mode-switch">
               <button type="button" class="mode-btn active" data-wmode="two_in">
                 1. ชั่งเข้า (รอบแรก)
@@ -800,6 +840,67 @@
 
     <!-- ==================== TAB 5: YARD & PRINT SETTINGS ==================== -->
     <section class="tab-panel" id="tab-settings">
+      <!-- Multi-Yard Location Manager -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">ที่อยู่ลานไม้แต่ละที่ (หัวบิล: ชื่อ / ที่อยู่ / เบอร์โทร)</h2>
+          <span style="font-size:12.5px;color:var(--ink-muted);">เพิ่มหลายลาน/สาขา แล้วกดสลับใช้หัวบิลได้ทันที</span>
+        </div>
+        <div class="card-body">
+          <input type="hidden" id="ylId">
+          <div class="form-grid-3">
+            <div class="field">
+              <label>ชื่อเรียกลาน (สำหรับเลือกในรายการ)</label>
+              <input type="text" id="ylLabel" placeholder="เช่น ลานโคกกรวด / ลาน 2">
+            </div>
+            <div class="field">
+              <label>ชื่อลาน / กิจการบนหัวบิล</label>
+              <input type="text" id="ylYardName" placeholder="ชื่อที่แสดงตัวใหญ่บนหัวบิล">
+            </div>
+            <div class="field">
+              <label>เบอร์โทรศัพท์</label>
+              <input type="text" id="ylPhone" placeholder="เช่น 081-xxx-xxxx">
+            </div>
+            <div class="field">
+              <label>สาขา / จุดชั่ง</label>
+              <input type="text" id="ylBranch" placeholder="เช่น สาขา 2 / จุดชั่ง B">
+            </div>
+            <div class="field">
+              <label>เลขผู้เสียภาษี (ถ้ามี)</label>
+              <input type="text" id="ylTaxId" placeholder="ไม่บังคับ">
+            </div>
+            <div class="field">
+              <label>คำนำหน้าเลขบิลเฉพาะลาน (ถ้ามี)</label>
+              <input type="text" id="ylPrefix" placeholder="เช่น TW2 (ไม่ใส่ใช้ค่าหลัก)">
+            </div>
+            <div class="field full">
+              <label>ที่อยู่ลานไม้</label>
+              <input type="text" id="ylAddress" placeholder="บ้านเลขที่ หมู่ ถนน ตำบล อำเภอ จังหวัด">
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;">
+            <button type="button" class="btn btn-primary" id="btnSaveYardLocActive">บันทึกลานและเลือกใช้ทันที</button>
+            <button type="button" class="btn btn-outline" id="btnSaveYardLoc">บันทึกเพิ่มในรายการ</button>
+            <button type="button" class="btn btn-outline" id="btnClearYardLoc">ล้างช่องเพิ่มลานใหม่</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ชื่อเรียก / หัวบิล</th>
+                  <th>สาขา</th>
+                  <th>ที่อยู่</th>
+                  <th>เบอร์โทร</th>
+                  <th>สถานะ</th>
+                  <th>จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="yardLocationsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="grid-equal">
         <div class="card">
           <div class="card-header">
@@ -920,6 +1021,38 @@
       <div class="modal-head">
         <strong>ตัวอย่างใบชั่งน้ำหนัก</strong>
         <button type="button" class="btn btn-sm btn-dark" id="btnClosePrint">ปิด</button>
+      </div>
+      <div class="pm-edit-bar" id="pmHeaderBox">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <strong style="font-size:13.5px;">แก้ไขหัวบิลตรงนี้ก่อนพิมพ์ (ชื่อ / เบอร์โทร / ที่อยู่):</strong>
+          <select id="pmYardSelect" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border-strong);background:#fff;max-width:260px;"></select>
+        </div>
+        <div class="form-grid-3" style="gap:8px;">
+          <div class="field">
+            <label>ชื่อหัวบิล / ลาน</label>
+            <input type="text" id="pmYardName" placeholder="ชื่อลาน / กิจการ">
+          </div>
+          <div class="field">
+            <label>เบอร์โทร</label>
+            <input type="text" id="pmYardPhone" placeholder="เบอร์โทรศัพท์">
+          </div>
+          <div class="field">
+            <label>สาขา / จุดชั่ง</label>
+            <input type="text" id="pmYardBranch" placeholder="สาขา (ไม่บังคับ)">
+          </div>
+          <div class="field" style="grid-column:span 2;">
+            <label>ที่อยู่ลาน</label>
+            <input type="text" id="pmYardAddress" placeholder="ที่อยู่บนหัวบิล">
+          </div>
+          <div class="field">
+            <label>เลขผู้เสียภาษี</label>
+            <input type="text" id="pmYardTaxId" placeholder="ไม่บังคับ">
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+          <button type="button" class="btn btn-sm btn-success" id="btnPmSaveTicket">บันทึกหัวบิลลงบิลนี้</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btnPmSaveAsYard">บันทึกเก็บเป็นลานใหม่</button>
+        </div>
       </div>
       <div class="modal-body" id="printArea"></div>
       <div class="modal-foot">

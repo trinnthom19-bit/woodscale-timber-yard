@@ -8,6 +8,7 @@
     standalone: false,
     wMode: 'two_in', // 'two_in' | 'two_out' | 'quick'
     selectedOpenTicketId: '',
+    printingTicketId: '',
     held: false,
     heldKg: 0,
     rawPaused: false,
@@ -234,6 +235,7 @@
     renderMasterData();
     renderScaleSettings();
     renderYardSettings();
+    renderYardLocations();
   }
 
   function renderWeighSelects() {
@@ -783,6 +785,57 @@
   }
 
   // ================= YARD SETTINGS & PRINT =================
+  function renderYardLocations() {
+    var db = state.db;
+    var locs = db.YardLocations || [];
+    var y = db.Yard || {};
+    var activeId = y.ActiveYardId || '';
+
+    var opts = '<option value="">-- กำหนดเอง / หัวบิลปัจจุบัน --</option>' + locs.map(function (loc) {
+      var title = loc.Label || loc.YardName || loc.BranchName || '(ไม่ระบุชื่อ)';
+      return '<option value="' + esc(loc.Id) + '">' + esc(title) + (loc.Phone ? ' (' + esc(loc.Phone) + ')' : '') + '</option>';
+    }).join('');
+    $('wYardSelect').innerHTML = opts;
+    $('wYardSelect').value = activeId;
+    $('pmYardSelect').innerHTML = opts;
+
+    var parts = [];
+    if (y.YardName) parts.push('<strong>' + esc(y.YardName) + '</strong>');
+    if (y.BranchName) parts.push(esc(y.BranchName));
+    if (y.Phone) parts.push('โทร. ' + esc(y.Phone));
+    if (y.Address) parts.push(esc(y.Address));
+    $('wYardPreview').innerHTML = parts.length > 0
+      ? parts.join(' &nbsp;|&nbsp; ')
+      : '<span style="color:var(--ink-muted);">ยังไม่ได้ระบุหัวบิล (กด "แก้ไขหัวบิลตรงนี้" เพื่อใส่ชื่อ ที่อยู่ และเบอร์โทร)</span>';
+
+    $('qhName').value = y.YardName || '';
+    $('qhBranch').value = y.BranchName || '';
+    $('qhPhone').value = y.Phone || '';
+    $('qhAddress').value = y.Address || '';
+    $('qhTaxId').value = y.TaxId || '';
+
+    if (locs.length === 0) {
+      $('yardLocationsBody').innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:16px;">ยังไม่มีรายการลานไม้ที่บันทึกไว้ (กรอกด้านบนเพื่อเพิ่มลานแต่ละที่ได้ทันที)</td></tr>';
+      return;
+    }
+
+    $('yardLocationsBody').innerHTML = locs.map(function (loc) {
+      var isAct = loc.Id === activeId;
+      return '<tr>' +
+        '<td><strong>' + esc(loc.Label || loc.YardName || '-') + '</strong>' + (loc.Label && loc.YardName ? '<br><small style="color:var(--ink-muted);">' + esc(loc.YardName) + '</small>' : '') + '</td>' +
+        '<td>' + esc(loc.BranchName || '-') + '</td>' +
+        '<td>' + esc(loc.Address || '-') + '</td>' +
+        '<td>' + esc(loc.Phone || '-') + '</td>' +
+        '<td>' + (isAct ? '<span class="pill pill-done">กำลังใช้งาน</span>' : '<span class="pill" style="background:#e2e8f0;color:#475569;">สำรอง</span>') + '</td>' +
+        '<td style="white-space:nowrap;">' +
+          (isAct ? '' : '<button type="button" class="btn btn-sm btn-primary" data-use-yard="' + esc(loc.Id) + '">เลือกใช้</button> ') +
+          '<button type="button" class="btn btn-sm btn-outline" data-edit-yard="' + esc(loc.Id) + '">แก้</button> ' +
+          '<button type="button" class="btn btn-sm btn-danger" data-del-yard="' + esc(loc.Id) + '">ลบ</button>' +
+        '</td>' +
+      '</tr>';
+    }).join('');
+  }
+
   function renderYardSettings() {
     var y = state.db.Yard;
     $('yName').value = y.YardName || '';
@@ -833,13 +886,24 @@
     showToast('บันทึกข้อมูลลานไม้และตั้งค่าใบชั่งเรียบร้อยแล้ว');
   }
 
-  function openPrintModal(ticketId) {
-    var t = state.db.Tickets.find(function (x) { return x.Id === ticketId; });
-    if (!t) return;
+  function buildTicketHeaderObj(t) {
+    var y = state.db.Yard || {};
+    var hasOwn = !!(t.YardName || t.YardBranch || t.YardAddress || t.YardPhone || t.YardTaxId);
+    return {
+      YardName: hasOwn ? (t.YardName || '') : (y.YardName || ''),
+      BranchName: hasOwn ? (t.YardBranch || '') : (y.BranchName || ''),
+      Address: hasOwn ? (t.YardAddress || '') : (y.Address || ''),
+      Phone: hasOwn ? (t.YardPhone || '') : (y.Phone || ''),
+      TaxId: hasOwn ? (t.YardTaxId || '') : (y.TaxId || '')
+    };
+  }
+
+  function renderPrintSlipContent(t, hdr) {
     var y = state.db.Yard;
     var copies = y.PrintTwoCopies ? ['ต้นฉบับ (Original)', 'สำเนา (Copy)'] : [''];
     var cls = y.PrintFormat === 'thermal80' ? 'thermal80' : 'a5';
     var flowLabel = t.FlowType === 'buy' ? 'รับซื้อไม้เข้าลาน' : (t.FlowType === 'sell' ? 'ขายไม้ออกลาน' : 'ชั่งตรวจสอบ/บริการ');
+    var addrLine = [hdr.Address ? hdr.Address : '', hdr.Phone ? ('โทร. ' + hdr.Phone) : ''].filter(Boolean).join(' ');
 
     var html = copies.map(function (copyLabel) {
       var priceHtml = y.PrintShowPrice ? (
@@ -850,10 +914,10 @@
       return '<div class="slip-sheet ' + cls + '">' +
         '<div class="slip-head">' +
           (copyLabel ? '<div style="text-align:right;font-size:11px;font-weight:700;">' + esc(copyLabel) + '</div>' : '') +
-          (y.YardName ? '<h2>' + esc(y.YardName) + '</h2>' : '') +
-          (y.BranchName ? '<div>' + esc(y.BranchName) + '</div>' : '') +
-          (y.Address ? '<div style="font-size:12px;">' + esc(y.Address) + (y.Phone ? ' โทร. ' + esc(y.Phone) : '') + '</div>' : '') +
-          (y.TaxId ? '<div style="font-size:11.5px;">เลขประจำตัวผู้เสียภาษี: ' + esc(y.TaxId) + '</div>' : '') +
+          (hdr.YardName ? '<h2>' + esc(hdr.YardName) + '</h2>' : '') +
+          (hdr.BranchName ? '<div>' + esc(hdr.BranchName) + '</div>' : '') +
+          (addrLine ? '<div style="font-size:12px;">' + esc(addrLine) + '</div>' : '') +
+          (hdr.TaxId ? '<div style="font-size:11.5px;">เลขประจำตัวผู้เสียภาษี: ' + esc(hdr.TaxId) + '</div>' : '') +
           '<div style="margin-top:4px;font-weight:700;">' + esc(y.PrintHeaderNote || 'ใบชั่งน้ำหนัก') + '</div>' +
         '</div>' +
         '<div class="slip-grid">' +
@@ -886,6 +950,20 @@
     }).join('');
 
     $('printArea').innerHTML = html;
+  }
+
+  function openPrintModal(ticketId) {
+    var t = state.db.Tickets.find(function (x) { return x.Id === ticketId; });
+    if (!t) return;
+    state.printingTicketId = t.Id;
+    var hdr = buildTicketHeaderObj(t);
+    $('pmYardSelect').value = t.YardId || state.db.Yard.ActiveYardId || '';
+    $('pmYardName').value = hdr.YardName;
+    $('pmYardBranch').value = hdr.BranchName;
+    $('pmYardPhone').value = hdr.Phone;
+    $('pmYardAddress').value = hdr.Address;
+    $('pmYardTaxId').value = hdr.TaxId;
+    renderPrintSlipContent(t, hdr);
     $('printModal').classList.add('open');
   }
 
@@ -1359,6 +1437,151 @@
       } catch (e) { showToast(e.message, true); }
     });
 
+    // Yard Locations & Direct Header Editing
+    $('wYardSelect').addEventListener('change', async function () {
+      try {
+        var res = await api('POST', '/api/yards/activate', { id: this.value });
+        state.db.Yard = res.data.Yard;
+        state.db.YardLocations = res.data.YardLocations;
+        renderAll();
+        showToast(this.value ? 'สลับหัวบิลเป็นลานที่เลือกแล้ว' : 'เปลี่ยนเป็นหัวบิลกำหนดเองแล้ว');
+      } catch (e) { showToast(e.message, true); }
+    });
+    $('btnToggleQuickHeader').addEventListener('click', function () {
+      var el = $('quickHeaderEditor');
+      var open = el.style.display !== 'none';
+      el.style.display = open ? 'none' : 'block';
+      this.textContent = open ? 'แก้ไขหัวบิลตรงนี้' : 'ซ่อนช่องแก้ไข';
+    });
+    $('btnSaveQuickHeader').addEventListener('click', async function () {
+      try {
+        var y = Object.assign({}, state.db.Yard, {
+          YardName: $('qhName').value.trim(),
+          BranchName: $('qhBranch').value.trim(),
+          Phone: $('qhPhone').value.trim(),
+          Address: $('qhAddress').value.trim(),
+          TaxId: $('qhTaxId').value.trim()
+        });
+        var res = await api('POST', '/api/config/yard', y);
+        state.db.Yard = res.data;
+        if (y.ActiveYardId && state.db.YardLocations) {
+          var loc = state.db.YardLocations.find(function (x) { return x.Id === y.ActiveYardId; });
+          if (loc) {
+            loc.YardName = y.YardName;
+            loc.BranchName = y.BranchName;
+            loc.Phone = y.Phone;
+            loc.Address = y.Address;
+            loc.TaxId = y.TaxId;
+          }
+        }
+        renderAll();
+        $('quickHeaderEditor').style.display = 'none';
+        $('btnToggleQuickHeader').textContent = 'แก้ไขหัวบิลตรงนี้';
+        showToast('บันทึกหัวบิลเรียบร้อยแล้ว');
+      } catch (e) { showToast(e.message, true); }
+    });
+    $('btnSaveAsNewYard').addEventListener('click', async function () {
+      try {
+        var name = $('qhName').value.trim();
+        var addr = $('qhAddress').value.trim();
+        var phone = $('qhPhone').value.trim();
+        if (!name && !addr && !phone) throw new Error('กรุณากรอกชื่อลาน ที่อยู่ หรือเบอร์โทรอย่างน้อย 1 ช่อง');
+        var res = await api('POST', '/api/yards/save', {
+          setActive: true,
+          location: {
+            Id: '',
+            Label: name || $('qhBranch').value.trim() || addr,
+            YardName: name,
+            BranchName: $('qhBranch').value.trim(),
+            Phone: phone,
+            Address: addr,
+            TaxId: $('qhTaxId').value.trim(),
+            TicketPrefix: ''
+          }
+        });
+        state.db.Yard = res.data.Yard;
+        state.db.YardLocations = res.data.YardLocations;
+        renderAll();
+        $('quickHeaderEditor').style.display = 'none';
+        $('btnToggleQuickHeader').textContent = 'แก้ไขหัวบิลตรงนี้';
+        showToast('บันทึกเป็นลานใหม่และเลือกใช้งานแล้ว');
+      } catch (e) { showToast(e.message, true); }
+    });
+
+    async function saveYardLocFromTab(setActive) {
+      var yName = $('ylYardName').value.trim();
+      var label = $('ylLabel').value.trim() || yName || $('ylBranch').value.trim() || $('ylAddress').value.trim();
+      if (!label) throw new Error('กรุณาระบุชื่อเรียกลาน หรือชื่อหัวบิล');
+      var res = await api('POST', '/api/yards/save', {
+        setActive: !!setActive,
+        location: {
+          Id: $('ylId').value,
+          Label: label,
+          YardName: yName,
+          BranchName: $('ylBranch').value.trim(),
+          Phone: $('ylPhone').value.trim(),
+          Address: $('ylAddress').value.trim(),
+          TaxId: $('ylTaxId').value.trim(),
+          TicketPrefix: $('ylPrefix').value.trim()
+        }
+      });
+      state.db.Yard = res.data.Yard;
+      state.db.YardLocations = res.data.YardLocations;
+      $('btnClearYardLoc').click();
+      renderAll();
+      showToast(setActive ? 'บันทึกลานและสลับใช้งานทันทีแล้ว' : 'บันทึกรายการลานไม้เรียบร้อย');
+    }
+    $('btnSaveYardLocActive').addEventListener('click', function () {
+      saveYardLocFromTab(true).catch(function (e) { showToast(e.message, true); });
+    });
+    $('btnSaveYardLoc').addEventListener('click', function () {
+      saveYardLocFromTab(false).catch(function (e) { showToast(e.message, true); });
+    });
+    $('btnClearYardLoc').addEventListener('click', function () {
+      $('ylId').value = '';
+      $('ylLabel').value = '';
+      $('ylYardName').value = '';
+      $('ylBranch').value = '';
+      $('ylPhone').value = '';
+      $('ylAddress').value = '';
+      $('ylTaxId').value = '';
+      $('ylPrefix').value = '';
+    });
+    $('yardLocationsBody').addEventListener('click', async function (e) {
+      var useBtn = e.target.closest('[data-use-yard]');
+      if (useBtn) {
+        var res = await api('POST', '/api/yards/activate', { id: useBtn.getAttribute('data-use-yard') });
+        state.db.Yard = res.data.Yard;
+        state.db.YardLocations = res.data.YardLocations;
+        renderAll();
+        showToast('สลับใช้หัวบิลของลานที่เลือกแล้ว');
+        return;
+      }
+      var edBtn = e.target.closest('[data-edit-yard]');
+      if (edBtn) {
+        var loc = (state.db.YardLocations || []).find(function (x) { return x.Id === edBtn.getAttribute('data-edit-yard'); });
+        if (loc) {
+          $('ylId').value = loc.Id;
+          $('ylLabel').value = loc.Label || '';
+          $('ylYardName').value = loc.YardName || '';
+          $('ylBranch').value = loc.BranchName || '';
+          $('ylPhone').value = loc.Phone || '';
+          $('ylAddress').value = loc.Address || '';
+          $('ylTaxId').value = loc.TaxId || '';
+          $('ylPrefix').value = loc.TicketPrefix || '';
+        }
+        return;
+      }
+      var delBtn = e.target.closest('[data-del-yard]');
+      if (delBtn && confirm('ลบที่อยู่ลานนี้?')) {
+        var res2 = await api('POST', '/api/yards/delete', { id: delBtn.getAttribute('data-del-yard') });
+        state.db.Yard = res2.data.Yard;
+        state.db.YardLocations = res2.data.YardLocations;
+        renderAll();
+        showToast('ลบข้อมูลลานแล้ว');
+      }
+    });
+
     // Yard Settings & Backup
     $('btnSaveYard1').addEventListener('click', saveYardSettings);
     $('btnSaveYard2').addEventListener('click', saveYardSettings);
@@ -1401,7 +1624,84 @@
       }
     });
 
-    // Print Modal
+    // Print Modal & Live Header Edit
+    function refreshLivePrintPreview() {
+      if (!state.printingTicketId) return;
+      var t = state.db.Tickets.find(function (x) { return x.Id === state.printingTicketId; });
+      if (!t) return;
+      renderPrintSlipContent(t, {
+        YardName: $('pmYardName').value,
+        BranchName: $('pmYardBranch').value,
+        Phone: $('pmYardPhone').value,
+        Address: $('pmYardAddress').value,
+        TaxId: $('pmYardTaxId').value
+      });
+    }
+    ['pmYardName', 'pmYardBranch', 'pmYardPhone', 'pmYardAddress', 'pmYardTaxId'].forEach(function (id) {
+      $(id).addEventListener('input', refreshLivePrintPreview);
+    });
+    $('pmYardSelect').addEventListener('change', function () {
+      var id = this.value;
+      if (!id) {
+        $('pmYardName').value = state.db.Yard.YardName || '';
+        $('pmYardBranch').value = state.db.Yard.BranchName || '';
+        $('pmYardPhone').value = state.db.Yard.Phone || '';
+        $('pmYardAddress').value = state.db.Yard.Address || '';
+        $('pmYardTaxId').value = state.db.Yard.TaxId || '';
+      } else {
+        var loc = (state.db.YardLocations || []).find(function (x) { return x.Id === id; });
+        if (loc) {
+          $('pmYardName').value = loc.YardName || '';
+          $('pmYardBranch').value = loc.BranchName || '';
+          $('pmYardPhone').value = loc.Phone || '';
+          $('pmYardAddress').value = loc.Address || '';
+          $('pmYardTaxId').value = loc.TaxId || '';
+        }
+      }
+      refreshLivePrintPreview();
+    });
+    $('btnPmSaveTicket').addEventListener('click', async function () {
+      try {
+        if (!state.printingTicketId) return;
+        var res = await api('POST', '/api/tickets/update-header', {
+          ticketId: state.printingTicketId,
+          yardName: $('pmYardName').value.trim(),
+          yardBranch: $('pmYardBranch').value.trim(),
+          yardPhone: $('pmYardPhone').value.trim(),
+          yardAddress: $('pmYardAddress').value.trim(),
+          yardTaxId: $('pmYardTaxId').value.trim()
+        });
+        var idx = state.db.Tickets.findIndex(function (x) { return x.Id === res.data.Id; });
+        if (idx >= 0) state.db.Tickets[idx] = res.data;
+        showToast('บันทึกหัวบิลลงในบิล ' + res.data.TicketNo + ' เรียบร้อย');
+      } catch (e) { showToast(e.message, true); }
+    });
+    $('btnPmSaveAsYard').addEventListener('click', async function () {
+      try {
+        var name = $('pmYardName').value.trim();
+        var phone = $('pmYardPhone').value.trim();
+        var addr = $('pmYardAddress').value.trim();
+        if (!name && !phone && !addr) throw new Error('กรุณากรอกชื่อ เบอร์โทร หรือที่อยู่ก่อนบันทึก');
+        var res = await api('POST', '/api/yards/save', {
+          setActive: true,
+          location: {
+            Id: '',
+            Label: name || $('pmYardBranch').value.trim() || addr,
+            YardName: name,
+            BranchName: $('pmYardBranch').value.trim(),
+            Phone: phone,
+            Address: addr,
+            TaxId: $('pmYardTaxId').value.trim(),
+            TicketPrefix: ''
+          }
+        });
+        state.db.Yard = res.data.Yard;
+        state.db.YardLocations = res.data.YardLocations;
+        renderAll();
+        $('pmYardSelect').value = state.db.Yard.ActiveYardId || '';
+        showToast('บันทึกเก็บเป็นลานใหม่และตั้งเป็นค่าเริ่มต้นแล้ว');
+      } catch (e) { showToast(e.message, true); }
+    });
     $('btnClosePrint').addEventListener('click', function () { $('printModal').classList.remove('open'); });
     $('btnClosePrint2').addEventListener('click', function () { $('printModal').classList.remove('open'); });
     $('btnDoPrint').addEventListener('click', function () { window.print(); });

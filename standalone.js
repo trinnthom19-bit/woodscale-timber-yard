@@ -37,6 +37,7 @@
         MinValidWeightKg: 20.0
       },
       Yard: {
+        ActiveYardId: '',
         YardName: '',
         BranchName: '',
         Address: '',
@@ -57,6 +58,7 @@
         SignCenterLabel: 'พนักงานชั่งน้ำหนัก',
         SignRightLabel: 'ผู้รับเงิน / ผู้ตรวจรับ'
       },
+      YardLocations: [],
       WoodTypes: [
         { Id: 'wood-rubber', Name: 'ไม้ยางพารา (ท่อน)', Category: 'ไม้ท่อน', BuyPricePerKg: 1.65, SellPricePerKg: 1.95, DefaultDeductionPct: 2.0, ColorHex: '#B45309', Active: true },
         { Id: 'wood-euca', Name: 'ไม้ยูคาลิปตัส', Category: 'ไม้ท่อน', BuyPricePerKg: 1.35, SellPricePerKg: 1.60, DefaultDeductionPct: 1.5, ColorHex: '#15803D', Active: true },
@@ -239,6 +241,8 @@
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.Scale && parsed.Yard) {
+          if (!parsed.YardLocations) parsed.YardLocations = [];
+          if (parsed.Yard.ActiveYardId === undefined) parsed.Yard.ActiveYardId = '';
           if (parsed.Yard.YardName === 'ลานไม้เจริญทรัพย์') {
             parsed.Yard.YardName = '';
             if (parsed.Yard.BranchName && parsed.Yard.BranchName.indexOf('สาขาหลัก') === 0) parsed.Yard.BranchName = '';
@@ -602,8 +606,68 @@
       }
       if (url === '/api/config/yard') {
         db.Yard = Object.assign({}, db.Yard, body);
+        if (db.Yard.ActiveYardId && db.YardLocations) {
+          var activeLoc = db.YardLocations.find(function (x) { return x.Id === db.Yard.ActiveYardId; });
+          if (activeLoc) {
+            activeLoc.YardName = db.Yard.YardName || '';
+            activeLoc.BranchName = db.Yard.BranchName || '';
+            activeLoc.Address = db.Yard.Address || '';
+            activeLoc.Phone = db.Yard.Phone || '';
+            activeLoc.TaxId = db.Yard.TaxId || '';
+            activeLoc.TicketPrefix = db.Yard.TicketPrefix || '';
+          }
+        }
         saveDb();
         return { ok: true, data: clone(db.Yard) };
+      }
+      if (url === '/api/yards/save') {
+        if (!db.YardLocations) db.YardLocations = [];
+        var loc = clone((body && body.location) || body || {});
+        if (!loc.Id) {
+          loc.Id = uid('yard');
+          db.YardLocations.push(loc);
+        } else {
+          var yi = db.YardLocations.findIndex(function (x) { return x.Id === loc.Id; });
+          if (yi >= 0) db.YardLocations[yi] = loc;
+          else db.YardLocations.push(loc);
+        }
+        if ((body && body.setActive) || db.Yard.ActiveYardId === loc.Id || db.YardLocations.length === 1) {
+          db.Yard.ActiveYardId = loc.Id;
+          db.Yard.YardName = loc.YardName || '';
+          db.Yard.BranchName = loc.BranchName || '';
+          db.Yard.Address = loc.Address || '';
+          db.Yard.Phone = loc.Phone || '';
+          db.Yard.TaxId = loc.TaxId || '';
+          if (loc.TicketPrefix) db.Yard.TicketPrefix = loc.TicketPrefix;
+        }
+        saveDb();
+        return { ok: true, data: { Yard: clone(db.Yard), YardLocations: clone(db.YardLocations) } };
+      }
+      if (url === '/api/yards/activate') {
+        if (!db.YardLocations) db.YardLocations = [];
+        var aid = (body && body.id) || '';
+        if (!aid) {
+          db.Yard.ActiveYardId = '';
+        } else {
+          var aloc = db.YardLocations.find(function (x) { return x.Id === aid; });
+          if (!aloc) throw new Error('ไม่พบข้อมูลลานที่เลือก');
+          db.Yard.ActiveYardId = aloc.Id;
+          db.Yard.YardName = aloc.YardName || '';
+          db.Yard.BranchName = aloc.BranchName || '';
+          db.Yard.Address = aloc.Address || '';
+          db.Yard.Phone = aloc.Phone || '';
+          db.Yard.TaxId = aloc.TaxId || '';
+          if (aloc.TicketPrefix) db.Yard.TicketPrefix = aloc.TicketPrefix;
+        }
+        saveDb();
+        return { ok: true, data: { Yard: clone(db.Yard), YardLocations: clone(db.YardLocations) } };
+      }
+      if (url === '/api/yards/delete') {
+        var did = (body && body.id) || '';
+        db.YardLocations = (db.YardLocations || []).filter(function (x) { return x.Id !== did; });
+        if (db.Yard.ActiveYardId === did) db.Yard.ActiveYardId = '';
+        saveDb();
+        return { ok: true, data: { Yard: clone(db.Yard), YardLocations: clone(db.YardLocations) } };
       }
       if (url === '/api/wood-types/save') {
         var w = clone(body);
@@ -660,6 +724,12 @@
           FirstWeighAt: now,
           CreatedAt: now,
           OperatorName: db.Yard.OperatorName,
+          YardId: db.Yard.ActiveYardId || '',
+          YardName: db.Yard.YardName || '',
+          YardBranch: db.Yard.BranchName || '',
+          YardAddress: db.Yard.Address || '',
+          YardPhone: db.Yard.Phone || '',
+          YardTaxId: db.Yard.TaxId || '',
           GrossWeightKg: body.FirstWeightKg || 0,
           TareWeightKg: 0,
           NetWeightKg: 0,
@@ -704,12 +774,29 @@
           SecondWeighAt: now3,
           CreatedAt: now3,
           CompletedAt: now3,
-          OperatorName: db.Yard.OperatorName
+          OperatorName: db.Yard.OperatorName,
+          YardId: db.Yard.ActiveYardId || '',
+          YardName: db.Yard.YardName || '',
+          YardBranch: db.Yard.BranchName || '',
+          YardAddress: db.Yard.Address || '',
+          YardPhone: db.Yard.Phone || '',
+          YardTaxId: db.Yard.TaxId || ''
         }, body);
         computeFinancials(tq);
         db.Tickets.unshift(tq);
         saveDb();
         return { ok: true, data: clone(tq) };
+      }
+      if (url === '/api/tickets/update-header') {
+        var th = db.Tickets.find(function (x) { return x.Id === body.ticketId; });
+        if (!th) throw new Error('ไม่พบเลขที่บิล');
+        th.YardName = body.yardName || '';
+        th.YardBranch = body.yardBranch || '';
+        th.YardAddress = body.yardAddress || '';
+        th.YardPhone = body.yardPhone || '';
+        th.YardTaxId = body.yardTaxId || '';
+        saveDb();
+        return { ok: true, data: clone(th) };
       }
       if (url === '/api/tickets/void') {
         var tv = db.Tickets.find(function (x) { return x.Id === body.ticketId; });
