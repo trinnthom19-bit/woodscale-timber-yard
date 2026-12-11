@@ -712,6 +712,37 @@ td.num, th.num {
   padding: 10px 18px;
 }
 
+.wood-row-click {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.wood-row-click:hover {
+  background: #fffbeb;
+}
+.wood-row-click.active {
+  background: #fef3c7;
+}
+.wood-bar-wrap {
+  width: 110px;
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.wood-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--amber), var(--amber-dark));
+  border-radius: 999px;
+}
+tfoot td {
+  background: var(--surface-alt);
+  font-weight: 800;
+  border-top: 2px solid var(--border-strong);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -859,6 +890,15 @@ td.num, th.num {
 .slip-sheet.thermal80 .slip-sigs {
   grid-template-columns: 1fr;
   gap: 18px;
+}
+
+.slip-sheet th, .slip-sheet td {
+  border: 1px solid #cbd5e1;
+  padding: 5px 7px;
+}
+.slip-sheet th {
+  background: #f1f5f9;
+  color: #000;
 }
 
 @media (max-width: 1080px) {

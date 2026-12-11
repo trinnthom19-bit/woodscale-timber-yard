@@ -326,8 +326,16 @@
     <section class="tab-panel" id="tab-history">
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">ค้นหาประวัติการชั่งและส่งออกรายงาน</h2>
-          <button type="button" class="btn btn-success" id="btnExportCsv">ส่งออกไฟล์ Excel (.csv)</button>
+          <h2 class="card-title">ค้นหาประวัติและรายงานแยกประเภทไม้</h2>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="btn btn-sm btn-outline" data-date-preset="today">วันนี้</button>
+            <button type="button" class="btn btn-sm btn-outline" data-date-preset="yesterday">เมื่อวาน</button>
+            <button type="button" class="btn btn-sm btn-outline" data-date-preset="month">เดือนนี้</button>
+            <button type="button" class="btn btn-sm btn-outline" data-date-preset="all">ทั้งหมด</button>
+            <button type="button" class="btn btn-primary" id="btnPrintWoodReport">พิมพ์รายงานแยกไม้</button>
+            <button type="button" class="btn btn-success" id="btnExportWoodCsv">Excel สรุปแยกไม้ (.csv)</button>
+            <button type="button" class="btn btn-outline" id="btnExportCsv">Excel รายบิล (.csv)</button>
+          </div>
         </div>
         <div class="card-body">
           <div class="form-grid-3">
@@ -340,8 +348,10 @@
               <input type="date" id="fltTo">
             </div>
             <div class="field">
-              <label>ค้นหา (ทะเบียน / เลขบิล / ลูกค้า / ไม้)</label>
-              <input type="text" id="fltSearch" placeholder="พิมพ์คำค้นหา...">
+              <label>ประเภท / ชนิดไม้</label>
+              <select id="fltWood">
+                <option value="all">ทุกประเภทไม้</option>
+              </select>
             </div>
             <div class="field">
               <label>ประเภทธุรกรรม</label>
@@ -361,8 +371,12 @@
                 <option value="void">ยกเลิกแล้ว</option>
               </select>
             </div>
-            <div class="field" style="justify-content:flex-end;">
-              <button type="button" class="btn btn-outline" id="btnResetFilters">ล้างตัวกรอง (ดูทั้งหมด)</button>
+            <div class="field">
+              <label>ค้นหา (ทะเบียน / เลขบิล / ลูกค้า / ไม้)</label>
+              <div class="input-with-btn">
+                <input type="text" id="fltSearch" placeholder="พิมพ์คำค้นหา...">
+                <button type="button" class="btn btn-outline" id="btnResetFilters">ล้าง</button>
+              </div>
             </div>
           </div>
         </div>
@@ -389,7 +403,34 @@
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">ตารางประวัติการชั่งน้ำหนัก</h2>
+          <h2 class="card-title">รายงานสรุปแยกตามประเภทไม้ <span id="woodFilterBadge" class="pill pill-open" style="display:none;"></span></h2>
+          <span style="font-size:12.5px;color:var(--ink-muted);">นับเฉพาะบิลที่ชั่งเสร็จแล้ว • คลิกแถวชนิดไม้เพื่อกรองตารางด้านล่าง</span>
+        </div>
+        <div class="card-body table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ประเภท / ชนิดไม้</th>
+                <th class="num">เที่ยว (ซื้อ/ขาย/รวม)</th>
+                <th class="num">Gross (กก.)</th>
+                <th class="num">Tare (กก.)</th>
+                <th class="num">หัก (กก.)</th>
+                <th class="num">สุทธิคิดเงิน (กก. / ตัน)</th>
+                <th>สัดส่วนน้ำหนัก</th>
+                <th class="num">ยอดซื้อ (฿)</th>
+                <th class="num">ยอดขาย (฿)</th>
+                <th class="num">เฉลี่ย (฿/กก.)</th>
+              </tr>
+            </thead>
+            <tbody id="woodReportBody"></tbody>
+            <tfoot id="woodReportFoot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">ตารางประวัติการชั่งน้ำหนัก (รายบิล)</h2>
         </div>
         <div class="card-body table-wrap">
           <table>

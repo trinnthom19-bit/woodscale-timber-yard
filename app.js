@@ -252,6 +252,14 @@
     $('wWoodTypeId').innerHTML = woodOpts;
     $('mVehWoodId').innerHTML = '<option value="">-- ไม่ระบุ --</option>' + woodOpts;
 
+    var prevFltWood = $('fltWood').value || 'all';
+    var fltWoodOpts = '<option value="all">ทุกประเภทไม้</option>' + db.WoodTypes.map(function (w) {
+      return '<option value="' + esc(w.Id) + '">' + esc(w.Name) + '</option>';
+    }).join('');
+    $('fltWood').innerHTML = fltWoodOpts;
+    $('fltWood').value = prevFltWood;
+    if ($('fltWood').value !== prevFltWood) $('fltWood').value = 'all';
+
     $('plateList').innerHTML = db.Vehicles.map(function (v) {
       return '<option value="' + esc(v.Plate) + '">' + esc(v.VehicleType) + (v.DriverName ? ' - ' + esc(v.DriverName) : '') + '</option>';
     }).join('');
@@ -557,6 +565,7 @@
   function getFilteredTickets() {
     var from = $('fltFrom').value;
     var to = $('fltTo').value;
+    var wood = $('fltWood').value;
     var q = ($('fltSearch').value || '').trim().toLowerCase();
     var flow = $('fltFlow').value;
     var st = $('fltStatus').value;
@@ -565,6 +574,7 @@
       var d = (t.CreatedAt || '').substring(0, 10);
       if (from && d < from) return false;
       if (to && d > to) return false;
+      if (wood && wood !== 'all' && t.WoodTypeId !== wood) return false;
       if (flow !== 'all' && t.FlowType !== flow) return false;
       if (st !== 'all' && t.Status !== st) return false;
       if (q) {
@@ -573,6 +583,41 @@
       }
       return true;
     });
+  }
+
+  function buildWoodBreakdown(completedTickets) {
+    var map = {};
+    var grand = { Count: 0, BuyCount: 0, SellCount: 0, GrossKg: 0, TareKg: 0, NetKg: 0, DedKg: 0, PayableKg: 0, BuyBaht: 0, SellBaht: 0 };
+
+    completedTickets.forEach(function (t) {
+      var wId = t.WoodTypeId || ('name:' + (t.WoodTypeName || 'none'));
+      var wName = t.WoodTypeName || '(ไม่ระบุชนิดไม้)';
+      if (!map[wId]) {
+        map[wId] = { Id: t.WoodTypeId || '', Name: wName, BuyCount: 0, SellCount: 0, ServiceCount: 0, GrossKg: 0, TareKg: 0, NetKg: 0, DedKg: 0, PayableKg: 0, BuyBaht: 0, SellBaht: 0 };
+      }
+      var r = map[wId];
+      if (t.FlowType === 'buy') { r.BuyCount++; r.BuyBaht += Number(t.TotalAmount) || 0; grand.BuyCount++; grand.BuyBaht += Number(t.TotalAmount) || 0; }
+      else if (t.FlowType === 'sell') { r.SellCount++; r.SellBaht += Number(t.TotalAmount) || 0; grand.SellCount++; grand.SellBaht += Number(t.TotalAmount) || 0; }
+      else { r.ServiceCount++; }
+
+      r.GrossKg += Number(t.GrossWeightKg) || 0;
+      r.TareKg += Number(t.TareWeightKg) || 0;
+      r.NetKg += Number(t.NetWeightKg) || 0;
+      r.DedKg += Number(t.DeductionKg) || 0;
+      r.PayableKg += Number(t.PayableWeightKg) || 0;
+
+      grand.Count++;
+      grand.GrossKg += Number(t.GrossWeightKg) || 0;
+      grand.TareKg += Number(t.TareWeightKg) || 0;
+      grand.NetKg += Number(t.NetWeightKg) || 0;
+      grand.DedKg += Number(t.DeductionKg) || 0;
+      grand.PayableKg += Number(t.PayableWeightKg) || 0;
+    });
+
+    var list = Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return b.PayableKg - a.PayableKg;
+    });
+    return { list: list, grand: grand };
   }
 
   function renderHistory() {
@@ -587,9 +632,59 @@
     });
 
     $('kpiCount').textContent = rows.filter(function (t) { return t.Status !== 'void'; }).length + ' บิล';
-    $('kpiWeight').textContent = fmtNum(totalKg, 0) + ' กก.';
+    $('kpiWeight').textContent = fmtNum(totalKg, 0) + ' กก. (' + (totalKg / 1000).toFixed(2) + ' ตัน)';
     $('kpiBuyBaht').textContent = fmtNum(buyBaht, 0) + ' ฿';
     $('kpiSellBaht').textContent = fmtNum(sellBaht, 0) + ' ฿';
+
+    // Render Wood-Type Summary Report
+    var selWood = $('fltWood').value;
+    if (selWood && selWood !== 'all') {
+      var wObj = state.db.WoodTypes.find(function (w) { return w.Id === selWood; });
+      $('woodFilterBadge').style.display = 'inline-block';
+      $('woodFilterBadge').textContent = 'กำลังกรอง: ' + (wObj ? wObj.Name : selWood);
+    } else {
+      $('woodFilterBadge').style.display = 'none';
+    }
+
+    var bd = buildWoodBreakdown(activeRows);
+    if (bd.list.length === 0) {
+      $('woodReportBody').innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--ink-muted);padding:18px;">ยังไม่มีรายการชั่งเสร็จในช่วงเวลานี้</td></tr>';
+      $('woodReportFoot').innerHTML = '';
+    } else {
+      var g = bd.grand;
+      $('woodReportBody').innerHTML = bd.list.map(function (r) {
+        var totalCnt = r.BuyCount + r.SellCount + r.ServiceCount;
+        var pct = g.PayableKg > 0 ? Math.round((r.PayableKg / g.PayableKg) * 1000) / 10 : 0;
+        var avgPrice = r.PayableKg > 0 ? ((r.BuyBaht + r.SellBaht) / r.PayableKg) : 0;
+        var isSel = selWood !== 'all' && r.Id && r.Id === selWood;
+        return '<tr class="wood-row-click' + (isSel ? ' active' : '') + '" data-filter-wood="' + esc(r.Id) + '">' +
+          '<td><strong>' + esc(r.Name) + '</strong></td>' +
+          '<td class="num">' + r.BuyCount + ' / ' + r.SellCount + ' / <strong>' + totalCnt + '</strong></td>' +
+          '<td class="num">' + fmtNum(r.GrossKg, 0) + '</td>' +
+          '<td class="num">' + fmtNum(r.TareKg, 0) + '</td>' +
+          '<td class="num">' + fmtNum(r.DedKg, 0) + '</td>' +
+          '<td class="num"><strong>' + fmtNum(r.PayableKg, 0) + '</strong> <small style="color:var(--ink-muted);">(' + (r.PayableKg / 1000).toFixed(2) + ' ตัน)</small></td>' +
+          '<td><span class="wood-bar-wrap"><span class="wood-bar" style="width:' + Math.min(100, pct) + '%;"></span></span>' + pct.toFixed(1) + '%</td>' +
+          '<td class="num" style="color:var(--blue);font-weight:700;">' + fmtNum(r.BuyBaht, 0) + '</td>' +
+          '<td class="num" style="color:var(--green);font-weight:700;">' + fmtNum(r.SellBaht, 0) + '</td>' +
+          '<td class="num">' + fmtNum(avgPrice, 2) + '</td>' +
+        '</tr>';
+      }).join('');
+
+      var gAvg = g.PayableKg > 0 ? ((g.BuyBaht + g.SellBaht) / g.PayableKg) : 0;
+      $('woodReportFoot').innerHTML = '<tr>' +
+        '<td>รวมทั้งหมด (' + bd.list.length + ' ชนิด)</td>' +
+        '<td class="num">' + g.BuyCount + ' / ' + g.SellCount + ' / ' + g.Count + '</td>' +
+        '<td class="num">' + fmtNum(g.GrossKg, 0) + '</td>' +
+        '<td class="num">' + fmtNum(g.TareKg, 0) + '</td>' +
+        '<td class="num">' + fmtNum(g.DedKg, 0) + '</td>' +
+        '<td class="num">' + fmtNum(g.PayableKg, 0) + ' (' + (g.PayableKg / 1000).toFixed(2) + ' ตัน)</td>' +
+        '<td>100.0%</td>' +
+        '<td class="num" style="color:var(--blue);">' + fmtNum(g.BuyBaht, 0) + '</td>' +
+        '<td class="num" style="color:var(--green);">' + fmtNum(g.SellBaht, 0) + '</td>' +
+        '<td class="num">' + fmtNum(gAvg, 2) + '</td>' +
+      '</tr>';
+    }
 
     if (rows.length === 0) {
       $('historyTableBody').innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--ink-muted);padding:24px;">ไม่พบรายการชั่งที่ตรงกับเงื่อนไข</td></tr>';
@@ -956,6 +1051,7 @@
     var t = state.db.Tickets.find(function (x) { return x.Id === ticketId; });
     if (!t) return;
     state.printingTicketId = t.Id;
+    $('pmHeaderBox').style.display = 'block';
     var hdr = buildTicketHeaderObj(t);
     $('pmYardSelect').value = t.YardId || state.db.Yard.ActiveYardId || '';
     $('pmYardName').value = hdr.YardName;
@@ -964,6 +1060,71 @@
     $('pmYardAddress').value = hdr.Address;
     $('pmYardTaxId').value = hdr.TaxId;
     renderPrintSlipContent(t, hdr);
+    $('printModal').classList.add('open');
+  }
+
+  function openPrintWoodReport() {
+    var rows = getFilteredTickets().filter(function (t) { return t.Status === 'completed'; });
+    var bd = buildWoodBreakdown(rows);
+    var y = state.db.Yard || {};
+    var from = $('fltFrom').value || 'เริ่มต้น';
+    var to = $('fltTo').value || 'ปัจจุบัน';
+    var addrLine = [y.Address ? y.Address : '', y.Phone ? ('โทร. ' + y.Phone) : ''].filter(Boolean).join(' ');
+
+    var tableRows = bd.list.map(function (r, idx) {
+      var cnt = r.BuyCount + r.SellCount + r.ServiceCount;
+      var pct = bd.grand.PayableKg > 0 ? ((r.PayableKg / bd.grand.PayableKg) * 100).toFixed(1) : '0.0';
+      return '<tr>' +
+        '<td>' + (idx + 1) + '. ' + esc(r.Name) + '</td>' +
+        '<td class="num">' + r.BuyCount + '/' + r.SellCount + '/' + cnt + '</td>' +
+        '<td class="num">' + fmtNum(r.NetKg, 0) + '</td>' +
+        '<td class="num">' + fmtNum(r.DedKg, 0) + '</td>' +
+        '<td class="num"><strong>' + fmtNum(r.PayableKg, 0) + '</strong> (' + (r.PayableKg / 1000).toFixed(2) + ' ตัน)</td>' +
+        '<td class="num">' + pct + '%</td>' +
+        '<td class="num">' + fmtNum(r.BuyBaht, 0) + '</td>' +
+        '<td class="num">' + fmtNum(r.SellBaht, 0) + '</td>' +
+      '</tr>';
+    }).join('');
+
+    if (!tableRows) {
+      tableRows = '<tr><td colspan="8" style="text-align:center;padding:18px;">ไม่มีรายการชั่งเสร็จในช่วงเวลานี้</td></tr>';
+    }
+
+    var g = bd.grand;
+    var html = '<div class="slip-sheet a5" style="max-width:780px;">' +
+      '<div class="slip-head">' +
+        (y.YardName ? '<h2>' + esc(y.YardName) + '</h2>' : '') +
+        (y.BranchName ? '<div>' + esc(y.BranchName) + '</div>' : '') +
+        (addrLine ? '<div style="font-size:12px;">' + esc(addrLine) + '</div>' : '') +
+        '<div style="margin-top:6px;font-size:16px;font-weight:800;">รายงานสรุปการชั่งน้ำหนักแยกตามประเภทไม้</div>' +
+        '<div style="font-size:12.5px;">ช่วงวันที่: ' + esc(from) + ' ถึง ' + esc(to) + ' &nbsp;|&nbsp; พิมพ์เมื่อ: ' + esc(fmtDateTime(new Date().toISOString())) + '</div>' +
+      '</div>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px;">' +
+        '<thead><tr>' +
+          '<th>ชนิดไม้</th><th class="num">ซื้อ/ขาย/รวม</th><th class="num">Net (กก.)</th><th class="num">หัก (กก.)</th><th class="num">สุทธิคิดเงิน</th><th class="num">%</th><th class="num">ยอดซื้อ (฿)</th><th class="num">ยอดขาย (฿)</th>' +
+        '</tr></thead>' +
+        '<tbody>' + tableRows + '</tbody>' +
+        '<tfoot><tr>' +
+          '<td>รวมทั้งหมด</td>' +
+          '<td class="num">' + g.BuyCount + '/' + g.SellCount + '/' + g.Count + '</td>' +
+          '<td class="num">' + fmtNum(g.NetKg, 0) + '</td>' +
+          '<td class="num">' + fmtNum(g.DedKg, 0) + '</td>' +
+          '<td class="num">' + fmtNum(g.PayableKg, 0) + ' (' + (g.PayableKg / 1000).toFixed(2) + ' ตัน)</td>' +
+          '<td class="num">100%</td>' +
+          '<td class="num">' + fmtNum(g.BuyBaht, 0) + '</td>' +
+          '<td class="num">' + fmtNum(g.SellBaht, 0) + '</td>' +
+        '</tr></tfoot>' +
+      '</table>' +
+      '<div class="slip-sigs" style="margin-top:32px;">' +
+        '<div>.................................<br>ผู้จัดทำรายงาน</div>' +
+        '<div>.................................<br>ผู้ตรวจสอบ</div>' +
+        '<div>.................................<br>ผู้อนุมัติ</div>' +
+      '</div>' +
+    '</div>';
+
+    state.printingTicketId = '';
+    $('pmHeaderBox').style.display = 'none';
+    $('printArea').innerHTML = html;
     $('printModal').classList.add('open');
   }
 
@@ -1126,27 +1287,78 @@
       }
     });
 
-    // History Filters
-    ['fltFrom', 'fltTo', 'fltSearch', 'fltFlow', 'fltStatus'].forEach(function (id) {
+    // History Filters & Wood-Type Report
+    ['fltFrom', 'fltTo', 'fltWood', 'fltSearch', 'fltFlow', 'fltStatus'].forEach(function (id) {
       $(id).addEventListener('input', renderHistory);
       $(id).addEventListener('change', renderHistory);
+    });
+    document.querySelector('#tab-history').addEventListener('click', function (e) {
+      var pBtn = e.target.closest('[data-date-preset]');
+      if (pBtn) {
+        var preset = pBtn.getAttribute('data-date-preset');
+        var now = new Date();
+        var fmtD = function (d) {
+          return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        };
+        if (preset === 'today') {
+          var t = fmtD(now);
+          $('fltFrom').value = t;
+          $('fltTo').value = t;
+        } else if (preset === 'yesterday') {
+          var yest = new Date(now.getTime() - 86400000);
+          var ys = fmtD(yest);
+          $('fltFrom').value = ys;
+          $('fltTo').value = ys;
+        } else if (preset === 'month') {
+          var first = new Date(now.getFullYear(), now.getMonth(), 1);
+          $('fltFrom').value = fmtD(first);
+          $('fltTo').value = fmtD(now);
+        } else {
+          $('fltFrom').value = '';
+          $('fltTo').value = '';
+        }
+        renderHistory();
+      }
+    });
+    $('woodReportBody').addEventListener('click', function (e) {
+      var row = e.target.closest('[data-filter-wood]');
+      if (!row) return;
+      var wId = row.getAttribute('data-filter-wood');
+      if (!wId) return;
+      $('fltWood').value = ($('fltWood').value === wId) ? 'all' : wId;
+      renderHistory();
     });
     $('btnResetFilters').addEventListener('click', function () {
       $('fltFrom').value = '';
       $('fltTo').value = '';
+      $('fltWood').value = 'all';
       $('fltSearch').value = '';
       $('fltFlow').value = 'all';
       $('fltStatus').value = 'all';
       renderHistory();
     });
+    $('btnPrintWoodReport').addEventListener('click', openPrintWoodReport);
+    $('btnExportWoodCsv').addEventListener('click', function () {
+      if (state.standalone && window.WoodScaleBrowserEngine) {
+        window.WoodScaleBrowserEngine.downloadWoodSummaryCsv($('fltFrom').value, $('fltTo').value, $('fltFlow').value, $('fltWood').value);
+        return;
+      }
+      var url = '/api/export/wood-csv?from=' + encodeURIComponent($('fltFrom').value) +
+                '&to=' + encodeURIComponent($('fltTo').value) +
+                '&flow=' + encodeURIComponent($('fltFlow').value) +
+                '&wood=' + encodeURIComponent($('fltWood').value);
+      window.location.href = url;
+    });
     $('btnExportCsv').addEventListener('click', function () {
       if (state.standalone && window.WoodScaleBrowserEngine) {
-        window.WoodScaleBrowserEngine.downloadCsv($('fltFrom').value, $('fltTo').value, $('fltFlow').value);
+        window.WoodScaleBrowserEngine.downloadCsv($('fltFrom').value, $('fltTo').value, $('fltFlow').value, $('fltWood').value, $('fltStatus').value);
         return;
       }
       var url = '/api/export/csv?from=' + encodeURIComponent($('fltFrom').value) +
                 '&to=' + encodeURIComponent($('fltTo').value) +
-                '&flow=' + encodeURIComponent($('fltFlow').value);
+                '&flow=' + encodeURIComponent($('fltFlow').value) +
+                '&wood=' + encodeURIComponent($('fltWood').value) +
+                '&status=' + encodeURIComponent($('fltStatus').value);
       window.location.href = url;
     });
 

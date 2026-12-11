@@ -808,16 +808,18 @@
       }
       throw new Error('Unknown API: ' + url);
     },
-    downloadCsv: function (from, to, flow) {
+    downloadCsv: function (from, to, flow, wood, status) {
       var escCsv = function (v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; };
-      var lines = ['เลขที่บิล,สถานะ,ประเภท,ทะเบียนรถ,ลูกค้า/สายส่ง,ชนิดไม้,Gross(กก.),Tare(กก.),Net(กก.),หัก(กก.),สุทธิคิดเงิน(กก.),ราคา/กก.,ยอดเงิน(บาท),หมายเหตุ'];
+      var lines = ['เลขที่บิล,สถานะ,ประเภท,ลานไม้,ทะเบียนรถ,ลูกค้า/สายส่ง,ชนิดไม้,Gross(กก.),Tare(กก.),Net(กก.),หัก(กก.),สุทธิคิดเงิน(กก.),ราคา/กก.,ยอดเงิน(บาท),หมายเหตุ'];
       db.Tickets.forEach(function (t) {
         var d = (t.CreatedAt || '').substring(0, 10);
         if (from && d < from) return;
         if (to && d > to) return;
         if (flow && flow !== 'all' && t.FlowType !== flow) return;
+        if (wood && wood !== 'all' && t.WoodTypeId !== wood) return;
+        if (status && status !== 'all' && t.Status !== status) return;
         lines.push([
-          escCsv(t.TicketNo), escCsv(t.Status), escCsv(t.FlowType), escCsv(t.Plate),
+          escCsv(t.TicketNo), escCsv(t.Status), escCsv(t.FlowType), escCsv(t.YardName), escCsv(t.Plate),
           escCsv(t.CustomerName), escCsv(t.WoodTypeName),
           t.GrossWeightKg || 0, t.TareWeightKg || 0, t.NetWeightKg || 0,
           t.DeductionKg || 0, t.PayableWeightKg || 0, t.UnitPricePerKg || 0, t.TotalAmount || 0, escCsv(t.Notes)
@@ -827,6 +829,48 @@
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'woodscale-report.csv';
+      a.click();
+    },
+    downloadWoodSummaryCsv: function (from, to, flow, wood) {
+      var escCsv = function (v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; };
+      var map = {};
+      db.Tickets.forEach(function (t) {
+        if (t.Status !== 'completed') return;
+        var d = (t.CreatedAt || '').substring(0, 10);
+        if (from && d < from) return;
+        if (to && d > to) return;
+        if (flow && flow !== 'all' && t.FlowType !== flow) return;
+        if (wood && wood !== 'all' && t.WoodTypeId !== wood) return;
+        var key = t.WoodTypeName || '(ไม่ระบุชนิดไม้)';
+        if (!map[key]) {
+          map[key] = { Name: key, BuyCount: 0, SellCount: 0, ServiceCount: 0, GrossKg: 0, TareKg: 0, NetKg: 0, DedKg: 0, PayableKg: 0, BuyBaht: 0, SellBaht: 0 };
+        }
+        var r = map[key];
+        if (t.FlowType === 'buy') { r.BuyCount++; r.BuyBaht += Number(t.TotalAmount) || 0; }
+        else if (t.FlowType === 'sell') { r.SellCount++; r.SellBaht += Number(t.TotalAmount) || 0; }
+        else r.ServiceCount++;
+        r.GrossKg += Number(t.GrossWeightKg) || 0;
+        r.TareKg += Number(t.TareWeightKg) || 0;
+        r.NetKg += Number(t.NetWeightKg) || 0;
+        r.DedKg += Number(t.DeductionKg) || 0;
+        r.PayableKg += Number(t.PayableWeightKg) || 0;
+      });
+      var list = Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.PayableKg - a.PayableKg; });
+      var lines = ['ชนิดไม้,จำนวนเที่ยวรวม,เที่ยวรับซื้อ,เที่ยวขายออก,Gross รวม(กก.),Tare รวม(กก.),Net รวม(กก.),หักรวม(กก.),สุทธิคิดเงินรวม(กก.),สุทธิคิดเงินรวม(ตัน),ยอดรับซื้อ(บาท),ยอดขายออก(บาท)'];
+      list.forEach(function (r) {
+        var cnt = r.BuyCount + r.SellCount + r.ServiceCount;
+        lines.push([
+          escCsv(r.Name), cnt, r.BuyCount, r.SellCount,
+          Math.round(r.GrossKg * 100) / 100, Math.round(r.TareKg * 100) / 100,
+          Math.round(r.NetKg * 100) / 100, Math.round(r.DedKg * 100) / 100,
+          Math.round(r.PayableKg * 100) / 100, (r.PayableKg / 1000).toFixed(3),
+          Math.round(r.BuyBaht * 100) / 100, Math.round(r.SellBaht * 100) / 100
+        ].join(','));
+      });
+      var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'woodscale-by-wood-type.csv';
       a.click();
     },
     downloadBackup: function () {
