@@ -36,6 +36,17 @@
         RequireStableToSave: false,
         MinValidWeightKg: 20.0
       },
+      Sync: {
+        Enabled: false,
+        Provider: 'github_gist',
+        GithubToken: '',
+        GistId: '',
+        FirebaseUrl: '',
+        FirebaseSecret: '',
+        DeviceName: 'เว็บออนไลน์',
+        AutoSyncSec: 10,
+        LastSyncAt: 0
+      },
       Yard: {
         ActiveYardId: '',
         YardName: '',
@@ -74,7 +85,8 @@
       Vehicles: [
         { Id: 'veh-sample-1', Plate: '81-4520', VehicleType: 'รถ 10 ล้อ', DefaultTareKg: 9450, DriverName: 'สมชาย', Phone: '081-111-2233', DefaultCustomerId: 'cust-sample-1', DefaultWoodTypeId: 'wood-rubber', Notes: 'รถประจำลาน (ตัวอย่าง แก้ไข/ลบได้)' }
       ],
-      Tickets: []
+      Tickets: [],
+      DeletedRecords: {}
     };
   }
 
@@ -241,7 +253,9 @@
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.Scale && parsed.Yard) {
+          if (!parsed.Sync) parsed.Sync = defaultDb().Sync;
           if (!parsed.YardLocations) parsed.YardLocations = [];
+          if (!parsed.DeletedRecords) parsed.DeletedRecords = {};
           if (parsed.Yard.ActiveYardId === undefined) parsed.Yard.ActiveYardId = '';
           if (parsed.Yard.YardName === 'ลานไม้เจริญทรัพย์') {
             parsed.Yard.YardName = '';
@@ -604,8 +618,57 @@
         notify();
         return { ok: true, data: clone(db.Scale) };
       }
+      if (url === '/api/config/sync') {
+        db.Sync = Object.assign({}, db.Sync || {}, body);
+        saveDb();
+        return { ok: true, data: clone(db.Sync) };
+      }
+      if (url === '/api/sync/apply') {
+        var rem = body || {};
+        if (!db.DeletedRecords) db.DeletedRecords = {};
+        if (rem.DeletedRecords) {
+          Object.keys(rem.DeletedRecords).forEach(function (k) {
+            var rTs = Number(rem.DeletedRecords[k]) || 0;
+            if (!db.DeletedRecords[k] || rTs > db.DeletedRecords[k]) db.DeletedRecords[k] = rTs;
+          });
+        }
+        if (rem.Yard && (Number(rem.Yard.UpdatedAt) || 0) > (Number(db.Yard.UpdatedAt) || 0)) {
+          db.Yard = clone(rem.Yard);
+        }
+        var mergeList = function (localArr, remoteArr, prefix) {
+          var map = {};
+          (localArr || []).forEach(function (it) { if (it && it.Id) map[it.Id] = it; });
+          (remoteArr || []).forEach(function (rit) {
+            if (!rit || !rit.Id) return;
+            var cur = map[rit.Id];
+            if (!cur || (Number(rit.UpdatedAt) || 0) > (Number(cur.UpdatedAt) || 0)) {
+              map[rit.Id] = clone(rit);
+            }
+          });
+          var out = [];
+          Object.keys(map).forEach(function (id) {
+            var item = map[id];
+            var delTs = Number(db.DeletedRecords[prefix + ':' + id]) || 0;
+            if (delTs >= (Number(item.UpdatedAt) || 0) && delTs > 0) return;
+            out.push(item);
+          });
+          return out;
+        };
+        db.YardLocations = mergeList(db.YardLocations, rem.YardLocations, 'yardLocations');
+        db.WoodTypes = mergeList(db.WoodTypes, rem.WoodTypes, 'woodTypes');
+        db.Vehicles = mergeList(db.Vehicles, rem.Vehicles, 'vehicles');
+        db.Customers = mergeList(db.Customers, rem.Customers, 'customers');
+        db.Tickets = mergeList(db.Tickets, rem.Tickets, 'tickets').sort(function (a, b) {
+          return String(b.CreatedAt || '').localeCompare(String(a.CreatedAt || ''));
+        });
+        if (!db.Sync) db.Sync = defaultDb().Sync;
+        db.Sync.LastSyncAt = Date.now();
+        saveDb();
+        return { ok: true, data: clone(db) };
+      }
       if (url === '/api/config/yard') {
-        db.Yard = Object.assign({}, db.Yard, body);
+        var tsY = Date.now();
+        db.Yard = Object.assign({}, db.Yard, body, { UpdatedAt: tsY });
         if (db.Yard.ActiveYardId && db.YardLocations) {
           var activeLoc = db.YardLocations.find(function (x) { return x.Id === db.Yard.ActiveYardId; });
           if (activeLoc) {
@@ -615,6 +678,7 @@
             activeLoc.Phone = db.Yard.Phone || '';
             activeLoc.TaxId = db.Yard.TaxId || '';
             activeLoc.TicketPrefix = db.Yard.TicketPrefix || '';
+            activeLoc.UpdatedAt = tsY;
           }
         }
         saveDb();
@@ -622,7 +686,10 @@
       }
       if (url === '/api/yards/save') {
         if (!db.YardLocations) db.YardLocations = [];
+        if (!db.DeletedRecords) db.DeletedRecords = {};
+        var tsL = Date.now();
         var loc = clone((body && body.location) || body || {});
+        loc.UpdatedAt = tsL;
         if (!loc.Id) {
           loc.Id = uid('yard');
           db.YardLocations.push(loc);
@@ -631,6 +698,7 @@
           if (yi >= 0) db.YardLocations[yi] = loc;
           else db.YardLocations.push(loc);
         }
+        delete db.DeletedRecords['yardLocations:' + loc.Id];
         if ((body && body.setActive) || db.Yard.ActiveYardId === loc.Id || db.YardLocations.length === 1) {
           db.Yard.ActiveYardId = loc.Id;
           db.Yard.YardName = loc.YardName || '';
@@ -639,6 +707,7 @@
           db.Yard.Phone = loc.Phone || '';
           db.Yard.TaxId = loc.TaxId || '';
           if (loc.TicketPrefix) db.Yard.TicketPrefix = loc.TicketPrefix;
+          db.Yard.UpdatedAt = tsL;
         }
         saveDb();
         return { ok: true, data: { Yard: clone(db.Yard), YardLocations: clone(db.YardLocations) } };
@@ -659,58 +728,79 @@
           db.Yard.TaxId = aloc.TaxId || '';
           if (aloc.TicketPrefix) db.Yard.TicketPrefix = aloc.TicketPrefix;
         }
+        db.Yard.UpdatedAt = Date.now();
         saveDb();
         return { ok: true, data: { Yard: clone(db.Yard), YardLocations: clone(db.YardLocations) } };
       }
       if (url === '/api/yards/delete') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         var did = (body && body.id) || '';
         db.YardLocations = (db.YardLocations || []).filter(function (x) { return x.Id !== did; });
-        if (db.Yard.ActiveYardId === did) db.Yard.ActiveYardId = '';
+        db.DeletedRecords['yardLocations:' + did] = Date.now();
+        if (db.Yard.ActiveYardId === did) {
+          db.Yard.ActiveYardId = '';
+          db.Yard.UpdatedAt = Date.now();
+        }
         saveDb();
         return { ok: true, data: { Yard: clone(db.Yard), YardLocations: clone(db.YardLocations) } };
       }
       if (url === '/api/wood-types/save') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         var w = clone(body);
+        w.UpdatedAt = Date.now();
         if (!w.Id) { w.Id = uid('wood'); db.WoodTypes.push(w); }
         else {
           var wi = db.WoodTypes.findIndex(function (x) { return x.Id === w.Id; });
           if (wi >= 0) db.WoodTypes[wi] = w; else db.WoodTypes.push(w);
         }
+        delete db.DeletedRecords['woodTypes:' + w.Id];
         saveDb();
         return { ok: true, data: clone(db.WoodTypes) };
       }
       if (url === '/api/wood-types/delete') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         db.WoodTypes = db.WoodTypes.filter(function (x) { return x.Id !== body.id; });
+        db.DeletedRecords['woodTypes:' + body.id] = Date.now();
         saveDb();
         return { ok: true, data: clone(db.WoodTypes) };
       }
       if (url === '/api/vehicles/save') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         var v = clone(body);
+        v.UpdatedAt = Date.now();
         if (!v.Id) { v.Id = uid('veh'); db.Vehicles.push(v); }
         else {
           var vi = db.Vehicles.findIndex(function (x) { return x.Id === v.Id; });
           if (vi >= 0) db.Vehicles[vi] = v; else db.Vehicles.push(v);
         }
+        delete db.DeletedRecords['vehicles:' + v.Id];
         saveDb();
         return { ok: true, data: clone(db.Vehicles) };
       }
       if (url === '/api/vehicles/delete') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         db.Vehicles = db.Vehicles.filter(function (x) { return x.Id !== body.id; });
+        db.DeletedRecords['vehicles:' + body.id] = Date.now();
         saveDb();
         return { ok: true, data: clone(db.Vehicles) };
       }
       if (url === '/api/customers/save') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         var c = clone(body);
+        c.UpdatedAt = Date.now();
         if (!c.Id) { c.Id = uid('cust'); db.Customers.push(c); }
         else {
           var ci = db.Customers.findIndex(function (x) { return x.Id === c.Id; });
           if (ci >= 0) db.Customers[ci] = c; else db.Customers.push(c);
         }
+        delete db.DeletedRecords['customers:' + c.Id];
         saveDb();
         return { ok: true, data: clone(db.Customers) };
       }
       if (url === '/api/customers/delete') {
+        if (!db.DeletedRecords) db.DeletedRecords = {};
         db.Customers = db.Customers.filter(function (x) { return x.Id !== body.id; });
+        db.DeletedRecords['customers:' + body.id] = Date.now();
         saveDb();
         return { ok: true, data: clone(db.Customers) };
       }
@@ -723,6 +813,8 @@
           WeighMode: 'two_pass',
           FirstWeighAt: now,
           CreatedAt: now,
+          UpdatedAt: Date.now(),
+          DeviceTag: (db.Sync && db.Sync.DeviceName) || '',
           OperatorName: db.Yard.OperatorName,
           YardId: db.Yard.ActiveYardId || '',
           YardName: db.Yard.YardName || '',
@@ -737,6 +829,7 @@
           PayableWeightKg: 0,
           TotalAmount: 0
         }, body);
+        ti.UpdatedAt = Date.now();
         db.Tickets.unshift(ti);
         saveDb();
         return { ok: true, data: clone(ti) };
@@ -750,6 +843,7 @@
         t.SecondIsSimulated = !!body.secondIsSimulated;
         t.Status = 'completed';
         t.CompletedAt = now2;
+        t.UpdatedAt = Date.now();
         if (body.deductionMode) t.DeductionMode = body.deductionMode;
         t.DeductionValue = Number(body.deductionValue) || 0;
         t.UnitPricePerKg = Number(body.unitPricePerKg) || 0;
@@ -774,6 +868,8 @@
           SecondWeighAt: now3,
           CreatedAt: now3,
           CompletedAt: now3,
+          UpdatedAt: Date.now(),
+          DeviceTag: (db.Sync && db.Sync.DeviceName) || '',
           OperatorName: db.Yard.OperatorName,
           YardId: db.Yard.ActiveYardId || '',
           YardName: db.Yard.YardName || '',
@@ -782,6 +878,7 @@
           YardPhone: db.Yard.Phone || '',
           YardTaxId: db.Yard.TaxId || ''
         }, body);
+        tq.UpdatedAt = Date.now();
         computeFinancials(tq);
         db.Tickets.unshift(tq);
         saveDb();
@@ -795,6 +892,7 @@
         th.YardAddress = body.yardAddress || '';
         th.YardPhone = body.yardPhone || '';
         th.YardTaxId = body.yardTaxId || '';
+        th.UpdatedAt = Date.now();
         saveDb();
         return { ok: true, data: clone(th) };
       }
@@ -803,6 +901,7 @@
         if (!tv) throw new Error('ไม่พบเลขที่บิล');
         tv.Status = 'void';
         tv.VoidReason = body.reason || 'ยกเลิกรายการ';
+        tv.UpdatedAt = Date.now();
         saveDb();
         return { ok: true, data: clone(tv) };
       }

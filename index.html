@@ -19,6 +19,7 @@
           <span class="conn-dot simulator" id="connDot"></span>
           <span id="connMsg">กำลังเชื่อมต่อเซิร์ฟเวอร์...</span>
           <span id="rxCounter" style="opacity:0.75;">(RX: 0)</span>
+          <button type="button" class="sync-pill off" id="syncStatusBtn" title="คลิกเพื่อตั้งค่าเชื่อมข้อมูลออนไลน์ข้ามเครื่อง">ซิงก์ออนไลน์: ปิดอยู่</button>
         </div>
       </div>
 
@@ -881,6 +882,74 @@
 
     <!-- ==================== TAB 5: YARD & PRINT SETTINGS ==================== -->
     <section class="tab-panel" id="tab-settings">
+      <!-- Online Multi-Device Sync Card -->
+      <div class="card" id="syncCard">
+        <div class="card-header">
+          <h2 class="card-title">เชื่อมข้อมูลออนไลน์ทุกเครื่องเข้าด้วยกัน (ทำบน GitHub)</h2>
+          <span class="pill" id="syncCardBadge" style="background:#e2e8f0;color:#475569;">ยังไม่ได้เชื่อม</span>
+        </div>
+        <div class="card-body">
+          <p style="margin:0 0 12px;font-size:13.5px;color:var(--ink-muted);">
+            เชื่อมข้อมูล <strong>บิลชั่ง คิวรถรอชั่งออก ชนิดไม้ ทะเบียนรถ ลูกค้า และที่อยู่ลาน</strong> ระหว่างเครื่องคอมพิวเตอร์และมือถือทุกเครื่องแบบอัตโนมัติ (แต่ละเครื่องยังแยกตั้งค่าพอร์ตตราชั่งของตัวเองได้)
+          </p>
+          <div class="form-grid-3">
+            <div class="field">
+              <label>ผู้ให้บริการซิงก์ออนไลน์</label>
+              <select id="syncProvider">
+                <option value="github_gist">GitHub Cloud Sync (Secret Gist - ใช้บัญชี GitHub เดิม)</option>
+                <option value="firebase">Firebase Realtime Database URL</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ชื่อเครื่อง / จุดชั่งนี้</label>
+              <input type="text" id="syncDeviceName" placeholder="เช่น จุดชั่ง 1 / ออฟฟิศ / มือถือ">
+            </div>
+            <div class="field">
+              <label>รอบซิงก์อัตโนมัติ (วินาที)</label>
+              <select id="syncAutoSec">
+                <option value="5">ทุก 5 วินาที (ไวสุด)</option>
+                <option value="10">ทุก 10 วินาที (แนะนำ)</option>
+                <option value="30">ทุก 30 วินาที</option>
+                <option value="60">ทุก 60 วินาที</option>
+              </select>
+            </div>
+
+            <!-- GitHub Gist Fields -->
+            <div class="field sync-gh-only" style="grid-column:span 2;">
+              <label>GitHub Personal Access Token (สิทธิ์ <code>gist</code>) — <a href="https://github.com/settings/tokens/new?scopes=gist&description=WoodScale+Online+Sync" target="_blank" rel="noopener noreferrer" style="color:var(--amber-dark);font-weight:700;">กดที่นี่เพื่อสร้าง Token บน GitHub (ติ๊กสิทธิ์ให้อัตโนมัติ)</a></label>
+              <div class="input-with-btn">
+                <input type="password" id="syncGithubToken" placeholder="วาง Token ที่นี่ (เช่น ghp_xxxx หรือ github_pat_xxxx)">
+                <button type="button" class="btn btn-outline btn-sm" id="btnToggleTokenVis">ดู/ซ่อน</button>
+              </div>
+            </div>
+            <div class="field sync-gh-only">
+              <label>รหัสฐานข้อมูล Gist ID (เครื่องอื่นวางแค่ Token เดียวกันระบบหาให้เอง)</label>
+              <div class="input-with-btn">
+                <input type="text" id="syncGistId" placeholder="เว้นว่างไว้ให้สร้างอัตโนมัติ">
+                <button type="button" class="btn btn-outline btn-sm" id="btnCopyGistId">คัดลอก</button>
+              </div>
+            </div>
+
+            <!-- Firebase Fields -->
+            <div class="field sync-fb-only" style="display:none;grid-column:span 2;">
+              <label>Firebase Realtime Database URL</label>
+              <input type="text" id="syncFirebaseUrl" placeholder="https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app">
+            </div>
+            <div class="field sync-fb-only" style="display:none;">
+              <label>Firebase Database Secret / Auth (ถ้ามี)</label>
+              <input type="password" id="syncFirebaseSecret" placeholder="ไม่บังคับหากตั้ง Rule เปิด">
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center;">
+            <button type="button" class="btn btn-primary" id="btnSyncConnect">เชื่อมต่อ &amp; ซิงก์ข้อมูลทันที</button>
+            <button type="button" class="btn btn-success" id="btnSyncNow">ซิงก์เดี๋ยวนี้</button>
+            <button type="button" class="btn btn-outline" id="btnSyncDisable">หยุดซิงก์</button>
+            <span id="syncDetailStatus" style="font-size:13px;color:var(--ink-muted);"></span>
+          </div>
+        </div>
+      </div>
+
       <!-- Multi-Yard Location Manager -->
       <div class="card">
         <div class="card-header">
@@ -1106,6 +1175,7 @@
   <div class="toast" id="toastBox"></div>
 
   <script src="standalone.js"></script>
+  <script src="cloudsync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

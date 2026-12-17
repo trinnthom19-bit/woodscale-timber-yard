@@ -62,23 +62,73 @@
     }, 3600);
   }
 
+  var SYNC_MUTATION_URLS = [
+    '/api/config/yard', '/api/yards/save', '/api/yards/activate', '/api/yards/delete',
+    '/api/wood-types/save', '/api/wood-types/delete', '/api/vehicles/save', '/api/vehicles/delete',
+    '/api/customers/save', '/api/customers/delete', '/api/tickets/weigh-in', '/api/tickets/weigh-out',
+    '/api/tickets/quick', '/api/tickets/update-header', '/api/tickets/void'
+  ];
+
   async function api(method, url, body) {
+    var result;
     if (state.standalone && window.WoodScaleBrowserEngine) {
-      return await window.WoodScaleBrowserEngine.handle(method, url, body);
+      result = await window.WoodScaleBrowserEngine.handle(method, url, body);
+    } else {
+      var opts = {
+        method: method,
+        headers: { 'Content-Type': 'application/json' }
+      };
+      if (body !== undefined) {
+        opts.body = JSON.stringify(body);
+      }
+      var res = await fetch(url, opts);
+      var data = await res.json();
+      if (!res.ok || (data && data.ok === false)) {
+        throw new Error((data && data.error) || ('HTTP ' + res.status));
+      }
+      result = data;
     }
-    var opts = {
-      method: method,
-      headers: { 'Content-Type': 'application/json' }
-    };
-    if (body !== undefined) {
-      opts.body = JSON.stringify(body);
+
+    if (method === 'POST' && SYNC_MUTATION_URLS.indexOf(url) >= 0 && window.WoodScaleCloudSync) {
+      window.WoodScaleCloudSync.queuePush();
     }
-    var res = await fetch(url, opts);
-    var data = await res.json();
-    if (!res.ok || (data && data.ok === false)) {
-      throw new Error((data && data.error) || ('HTTP ' + res.status));
-    }
-    return data;
+    return result;
+  }
+
+  function initCloudSync() {
+    if (!window.WoodScaleCloudSync) return;
+    window.WoodScaleCloudSync.configure({
+      getDb: function () { return state.db; },
+      saveSyncCfg: async function (syncCfg) {
+        var r = await api('POST', '/api/config/sync', syncCfg);
+        state.db.Sync = r.data;
+        renderSyncSettings();
+        return r.data;
+      },
+      applyMerged: async function (remoteObj) {
+        var r = await api('POST', '/api/sync/apply', remoteObj);
+        state.db = r.data;
+        renderAll();
+        return state.db;
+      },
+      onStatus: function (st) {
+        var btn = $('syncStatusBtn');
+        var badge = $('syncCardBadge');
+        var det = $('syncDetailStatus');
+        if (btn) {
+          btn.className = 'sync-pill ' + (st.state || 'off');
+          btn.textContent = st.text || 'ซิงก์ออนไลน์';
+        }
+        if (badge) {
+          badge.textContent = st.text || '-';
+          if (st.state === 'ok') { badge.style.background = '#dcfce7'; badge.style.color = '#166534'; }
+          else if (st.state === 'error') { badge.style.background = '#fee2e2'; badge.style.color = '#991b1b'; }
+          else if (st.state === 'syncing') { badge.style.background = '#dbeafe'; badge.style.color = '#1e40af'; }
+          else { badge.style.background = '#e2e8f0'; badge.style.color = '#475569'; }
+        }
+        if (det) det.textContent = st.detail || '';
+      }
+    });
   }
 
   // ================= INITIALIZATION & LIVE STREAM =================
@@ -113,6 +163,7 @@
       window.WoodScaleBrowserEngine.onReading(onNewReading);
       renderAll();
       applyDefaultWeighInputs();
+      initCloudSync();
       return;
     }
 
@@ -123,6 +174,7 @@
     renderAll();
     applyDefaultWeighInputs();
     startStream();
+    initCloudSync();
   }
 
   function startStream() {
@@ -236,20 +288,27 @@
     renderScaleSettings();
     renderYardSettings();
     renderYardLocations();
+    renderSyncSettings();
   }
 
   function renderWeighSelects() {
     var db = state.db;
+    var prevCust = $('wCustomerId').value;
+    var prevWood = $('wWoodTypeId').value;
+
     var custOpts = db.Customers.map(function (c) {
       return '<option value="' + esc(c.Id) + '">' + esc(c.Name) + '</option>';
     }).join('');
     $('wCustomerId').innerHTML = custOpts;
+    if (prevCust && db.Customers.some(function (c) { return c.Id === prevCust; })) $('wCustomerId').value = prevCust;
     $('mVehCustId').innerHTML = '<option value="">-- ไม่ระบุ --</option>' + custOpts;
 
-    var woodOpts = db.WoodTypes.filter(function (w) { return w.Active !== false; }).map(function (w) {
+    var activeWoods = db.WoodTypes.filter(function (w) { return w.Active !== false; });
+    var woodOpts = activeWoods.map(function (w) {
       return '<option value="' + esc(w.Id) + '">' + esc(w.Name) + ' (ซื้อ ' + fmtNum(w.BuyPricePerKg, 2) + ' / ขาย ' + fmtNum(w.SellPricePerKg, 2) + ' ฿)</option>';
     }).join('');
     $('wWoodTypeId').innerHTML = woodOpts;
+    if (prevWood && activeWoods.some(function (w) { return w.Id === prevWood; })) $('wWoodTypeId').value = prevWood;
     $('mVehWoodId').innerHTML = '<option value="">-- ไม่ระบุ --</option>' + woodOpts;
 
     var prevFltWood = $('fltWood').value || 'all';
@@ -877,6 +936,28 @@
         '<span style="margin-left:auto;color:' + (ln.Parsed ? '#4ade80' : '#f87171') + ';">' + (ln.Parsed ? ('=> ' + fmtNum(ln.Value, 1) + ' กก.') : 'อ่านไม่ได้') + '</span>' +
       '</div>';
     }).join('');
+  }
+
+  function toggleSyncProviderFields() {
+    var prov = $('syncProvider').value;
+    var ghEls = document.querySelectorAll('.sync-gh-only');
+    for (var i = 0; i < ghEls.length; i++) ghEls[i].style.display = (prov === 'github_gist') ? 'flex' : 'none';
+    var fbEls = document.querySelectorAll('.sync-fb-only');
+    for (var j = 0; j < fbEls.length; j++) fbEls[j].style.display = (prov === 'firebase') ? 'flex' : 'none';
+  }
+
+  function renderSyncSettings() {
+    var syncCard = $('syncCard');
+    if (syncCard && document.activeElement && syncCard.contains(document.activeElement)) return;
+    var s = (state.db && state.db.Sync) || {};
+    $('syncProvider').value = s.Provider || 'github_gist';
+    $('syncDeviceName').value = s.DeviceName || '';
+    $('syncAutoSec').value = String(s.AutoSyncSec || 10);
+    $('syncGithubToken').value = s.GithubToken || '';
+    $('syncGistId').value = s.GistId || '';
+    $('syncFirebaseUrl').value = s.FirebaseUrl || '';
+    $('syncFirebaseSecret').value = s.FirebaseSecret || '';
+    toggleSyncProviderFields();
   }
 
   // ================= YARD SETTINGS & PRINT =================
@@ -1791,6 +1872,82 @@
         state.db.YardLocations = res2.data.YardLocations;
         renderAll();
         showToast('ลบข้อมูลลานแล้ว');
+      }
+    });
+
+    $('syncStatusBtn').addEventListener('click', function () {
+      switchTab('settings');
+      var card = $('syncCard');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('syncProvider').addEventListener('change', toggleSyncProviderFields);
+    $('btnToggleTokenVis').addEventListener('click', function () {
+      var inp = $('syncGithubToken');
+      inp.type = (inp.type === 'password') ? 'text' : 'password';
+    });
+    $('btnCopyGistId').addEventListener('click', async function () {
+      var val = $('syncGistId').value.trim();
+      if (!val) { showToast('ยังไม่มี Gist ID ให้คัดลอก', true); return; }
+      try { await navigator.clipboard.writeText(val); showToast('คัดลอก Gist ID แล้ว: ' + val); }
+      catch (e) { showToast('Gist ID: ' + val); }
+    });
+    $('btnSyncConnect').addEventListener('click', async function () {
+      try {
+        var cfg = {
+          Enabled: true,
+          Provider: $('syncProvider').value,
+          GithubToken: $('syncGithubToken').value.trim(),
+          GistId: $('syncGistId').value.trim(),
+          FirebaseUrl: $('syncFirebaseUrl').value.trim(),
+          FirebaseSecret: $('syncFirebaseSecret').value.trim(),
+          DeviceName: $('syncDeviceName').value.trim() || 'จุดชั่งหลัก',
+          AutoSyncSec: Number($('syncAutoSec').value) || 10,
+          LastSyncAt: (state.db.Sync && state.db.Sync.LastSyncAt) || 0
+        };
+        if (cfg.Provider === 'github_gist' && !cfg.GithubToken) {
+          throw new Error('กรุณาวาง GitHub Token ก่อนกดเชื่อมต่อ');
+        }
+        if (cfg.Provider === 'firebase' && !cfg.FirebaseUrl) {
+          throw new Error('กรุณากรอก Firebase Realtime Database URL');
+        }
+        var res = await api('POST', '/api/config/sync', cfg);
+        state.db.Sync = res.data;
+        if (window.WoodScaleCloudSync) {
+          window.WoodScaleCloudSync.resetEtag();
+          window.WoodScaleCloudSync.restartTimer();
+          await window.WoodScaleCloudSync.syncNow(false);
+        }
+        renderSyncSettings();
+        showToast('เชื่อมต่อและซิงก์ข้อมูลออนไลน์เรียบร้อยแล้ว');
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    });
+    $('btnSyncNow').addEventListener('click', async function () {
+      try {
+        if (!state.db.Sync || !state.db.Sync.Enabled) {
+          $('btnSyncConnect').click();
+          return;
+        }
+        if (window.WoodScaleCloudSync) {
+          window.WoodScaleCloudSync.resetEtag();
+          await window.WoodScaleCloudSync.syncNow(true);
+          showToast('ซิงก์ข้อมูลล่าสุดกับออนไลน์แล้ว');
+        }
+      } catch (e) { showToast(e.message, true); }
+    });
+    $('btnSyncDisable').addEventListener('click', async function () {
+      var cfg = Object.assign({}, state.db.Sync || {}, { Enabled: false });
+      var res = await api('POST', '/api/config/sync', cfg);
+      state.db.Sync = res.data;
+      if (window.WoodScaleCloudSync) {
+        window.WoodScaleCloudSync.configure({ getDb: function () { return state.db; } });
+      }
+      showToast('ปิดการซิงก์ออนไลน์แล้ว');
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && state.db && state.db.Sync && state.db.Sync.Enabled && window.WoodScaleCloudSync) {
+        window.WoodScaleCloudSync.syncNow(false).catch(function () {});
       }
     });
 
